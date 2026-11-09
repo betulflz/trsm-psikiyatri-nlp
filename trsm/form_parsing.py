@@ -67,11 +67,50 @@ PSYCHOEDUCATION_HEADERS = {
 }
 
 
+# Hangi form olursa olsun kimlik bölümleri atılır (değer `None`); bir başlık haritası
+# bunları unutsa da `split_sections` her zaman ekler.
+IDENTITY_HEADERS = {
+    "HASTANIN ADI VE SOYADI": None,
+    "HASTANIN ADI": None,
+    "HASTA ADI SOYADI": None,
+    "HASTA ADI": None,
+    "ISIM SOYISIM": None,
+    "ISIM": None,
+    "SOYADI": None,
+    "ADI VE SOYADI": None,
+    "ADI SOYADI": None,
+    "AD SOYAD": None,
+    "TC KIMLIK NO": None,
+    "TC KIMLIK": None,
+    "T C KIMLIK NO": None,
+    "T C KIMLIK": None,
+    "TC NO": None,
+    "KIMLIK NO": None,
+    "TELEFON": None,
+    "ILETISIM TELEFONU": None,
+    "EV TELEFONU": None,
+    "CEP TELEFONU": None,
+    "ADRES": None,
+    "ADRESI": None,
+    "PROTOKOL NO": None,
+    "DOSYA NO": None,
+    "E POSTA": None,
+}
+
+
 def _match_header(text, headers):
-    """Hücre bir başlıkla başlıyorsa (alan, başlıktan sonraki özgün metin) döner."""
+    """Hücre bir başlıkla başlıyorsa (alan, başlıktan sonraki özgün metin) döner.
+
+    Başlık, kelime sınırında bitmelidir ("Telefonla arandı" TELEFON başlığı sayılmaz).
+    """
     best = None
+    normalized_text = normalize_label(text)
     for key, field in headers.items():
-        if normalize_label(text).startswith(key) and (best is None or len(key) > len(best[0])):
+        if not normalized_text.startswith(key):
+            continue
+        if len(normalized_text) > len(key) and normalized_text[len(key)] not in " :/":
+            continue
+        if best is None or len(key) > len(best[0]):
             best = (key, field)
     if best is None:
         return None
@@ -84,7 +123,8 @@ def _match_header(text, headers):
 
 def split_sections(rows, headers):
     """Satırları başlıklara göre alanlara böler; değeri `None` olan bölümler atılır."""
-    normalized = {normalize_label(key): field for key, field in headers.items()}
+    normalized = {normalize_label(key): None for key in IDENTITY_HEADERS}
+    normalized.update({normalize_label(key): field for key, field in headers.items()})
     sections = {}
     active = "ayristirilmamis"
 
@@ -139,6 +179,7 @@ RISK_QUESTIONS = {
 }
 
 _RISK_MATCH_THRESHOLD = 85
+_RISK_MATCH_MARGIN = 5
 _NORMALIZED_RISK = {code: normalize_label(text) for code, (_, text) in RISK_QUESTIONS.items()}
 
 
@@ -146,12 +187,18 @@ def _match_risk_question(text):
     normalized = normalize_label(text)
     if not normalized:
         return None
-    best_code, best_score = None, 0.0
-    for code, question in _NORMALIZED_RISK.items():
-        score = fuzz.ratio(normalized, question)
-        if score > best_score:
-            best_code, best_score = code, score
-    return best_code if best_score >= _RISK_MATCH_THRESHOLD else None
+    scores = sorted(
+        ((fuzz.ratio(normalized, question), code) for code, question in _NORMALIZED_RISK.items()),
+        reverse=True,
+    )
+    if not scores or scores[0][0] < _RISK_MATCH_THRESHOLD:
+        return None
+    # İki soru neredeyse eşit yakınsa tahmin etmek yerine eşleşme yapılmaz.
+    if len(scores) > 1 and scores[1][0] >= _RISK_MATCH_THRESHOLD and (
+        scores[0][0] - scores[1][0] < _RISK_MATCH_MARGIN
+    ):
+        return None
+    return scores[0][1]
 
 
 def parse_risk_rows(rows):

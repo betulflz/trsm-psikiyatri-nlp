@@ -121,3 +121,34 @@ def test_hasta_bilgi_dogum_tarihi_ve_alanlar():
     assert info["barinma"] == "kendi evi"
     assert info["tani"] == "depresyon"
     assert info["gelir"] is None
+
+
+def test_kimlik_basliklari_her_formda_atilir():
+    care = split_sections(
+        [("ADI SOYADI", "Ayşe Örnek"), ("Telefon:", "0532 111 22 33"), ("MEVCUT DURUM", "uykusuz")],
+        CARE_PLAN_HEADERS,
+    )
+    assert care == {"mevcut_durum": "uykusuz"}
+    psych = split_sections(
+        [("Hasta adı soyadı: Ayşe Örnek", None), ("TC Kimlik No:", "12345678901"),
+         ("Eğitim konuları", "ilaç uyumu")],
+        PSYCHOEDUCATION_HEADERS,
+    )
+    assert psych == {"egitim_konulari": "ilaç uyumu"}
+
+
+def test_kimlik_basligi_yalniz_etiket_sinirinda():
+    sections = split_sections([("MEVCUT DURUM", "Telefonla arandı, adresi sorulmadı")], CARE_PLAN_HEADERS)
+    assert sections["mevcut_durum"] == "Telefonla arandı, adresi sorulmadı"
+    sections = split_sections([("Telefonla arandı", None)], CARE_PLAN_HEADERS)
+    assert sections == {"ayristirilmamis": "Telefonla arandı"}
+
+
+def test_risk_belirsiz_eslesme_bos_kalir(monkeypatch):
+    from trsm import form_parsing
+
+    monkeypatch.setattr(form_parsing, "_NORMALIZED_RISK", {
+        "a": normalize_label("SILAHLARA ERISIMI VAR MI"),
+        "b": normalize_label("SILAHLARA ERISIMI VAR MU"),
+    })
+    assert parse_risk_rows([("Silahlara erişimi var mı", "EVET")]) == []
