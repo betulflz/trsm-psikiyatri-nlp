@@ -32,6 +32,14 @@ TABLES = (
     "semptom_kaydi",
 )
 
+# Tür bazlı şemanın tabloları eski SQLite veritabanında veri taşımaz; yalnızca
+# yeni şemadan kurulan SQLite dosyalarında boş olarak bulunabilir.
+TYPED_TABLES = frozenset({
+    "form_turu", "belge", "belge_sayfa", "ham_satir", "hasta_takip_notu",
+    "bakim_plani_satiri", "hasta_bilgi", "risk_sorusu", "risk_cevabi",
+    "kilo_olcumu", "ev_ziyareti", "psikoegitim",
+})
+
 
 def _sqlite_tables(source):
     rows = source.execute(
@@ -47,7 +55,7 @@ def _sqlite_columns(source, table):
 def _check_structure(source, target):
     """Stop before copying if the two schemas do not describe the same data."""
     problems = []
-    unknown = _sqlite_tables(source) - set(TABLES)
+    unknown = _sqlite_tables(source) - set(TABLES) - TYPED_TABLES
     if unknown:
         problems.append(f"SQLite'ta taşıma listesinde olmayan tablolar var: {sorted(unknown)}")
     present = _sqlite_tables(source)
