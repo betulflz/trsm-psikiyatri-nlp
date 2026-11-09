@@ -42,6 +42,19 @@ def _mask(value):
     return deidentify(value)["metin"] if value else value
 
 
+def _is_identity_label(cell):
+    """Hücre yalnızca bir kimlik etiketi mi ("Hasta adı soyadı", "Telefon")?"""
+    label = (cell or "").strip().rstrip(":=").strip()
+    return bool(label) and len(label) <= 40 and bool(deidentify(f"{label}: x")["temizlenen"])
+
+
+def _mask_pair(sol, sag):
+    """Etiket solda, değer sağdaki hücredeyse değeri tamamen gizler; yoksa hücreleri ayrı maskeler."""
+    if sag and _is_identity_label(sol):
+        return _mask(sol), "[GİZLİ]"
+    return _mask(sol), _mask(sag)
+
+
 def _section_date(text, fallback):
     match = _DATE_TOKEN.search(text or "")
     return (parse_tarih(match.group(0)) if match else None) or fallback
@@ -70,8 +83,9 @@ def load_typed_database(conn, df, header_codes, source_roots):
         pdf = pdfs.setdefault(key, {"display": str(record["Dosya"]), "pages": defaultdict(list)})
         page = 0 if pd.isna(record["Sayfa"]) else int(record["Sayfa"])
         sol, sag = _clean(record["Müdahale"]), _clean(record["Sonuç"])
+        sol_mask, sag_mask = _mask_pair(sol, sag)
         pdf["pages"][page].append({
-            "sol": sol, "sag": sag, "sol_mask": _mask(sol), "sag_mask": _mask(sag),
+            "sol": sol, "sag": sag, "sol_mask": sol_mask, "sag_mask": sag_mask,
             "tarih": parse_tarih(record["Tarih"]),
         })
 

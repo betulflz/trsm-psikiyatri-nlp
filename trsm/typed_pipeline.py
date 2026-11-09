@@ -5,16 +5,44 @@ eski veritabanından kullanıcı/anonim kayıt → ilaç ve semptom çıkarımı
 Eski (`legacy`) veritabanına yalnızca okuma yapılır.
 """
 from .data_loading import load_raw_excel
-from .db import create_schema, drop_schema, get_connection
+from .db import SCHEMA_TABLES, create_schema, drop_schema, get_connection, table_exists
 from .drug_dictionary import load_drug_dictionary, load_drug_dictionary_into_db
 from .drug_matching import build_surface_form_index
 from .legacy_copy import copy_non_excel_data
 from .manual_demographic_import import import_manual_demographics
 from .medication_pipeline import run_medication_extraction
 from .page_types import load_header_codes
-from .pipeline import DEFAULT_DRUG_DICTIONARY_PATH, DatabaseNotEmptyError, _has_patient_data
+from .pipeline import DEFAULT_DRUG_DICTIONARY_PATH, DatabaseNotEmptyError
 from .symptom_pipeline import run_symptom_extraction
 from .typed_loading import load_typed_database
+
+
+# create_schema ile her zaman gelen sabit tohum tabloları "dolu veri" sayılmaz.
+_SEED_TABLES = frozenset({"form_turu", "risk_sorusu"})
+
+
+def _non_empty_tables(conn):
+    """drop_schema'nın sileceği tablolardan içinde satır olanların adları."""
+    return [
+        table for table in SCHEMA_TABLES
+        if table not in _SEED_TABLES
+        and table_exists(conn, table)
+        and conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0]
+    ]
+
+
+def _database_identity(conn):
+    """Bağlantının gerçekte hangi kümede/veritabanında/şemada olduğu (adres yazımından bağımsız)."""
+    try:
+        cluster = conn.execute("SELECT system_identifier FROM pg_control_system()").fetchone()[0]
+    except Exception:
+        conn.rollback()
+        cluster = tuple(conn.execute(
+            "SELECT inet_server_addr()::text, inet_server_port()"
+        ).fetchone())
+    database, schema = conn.execute("SELECT current_database(), current_schema()").fetchone()
+    conn.rollback()
+    return cluster, database, schema
 
 
 def run_typed_pipeline(
@@ -27,15 +55,30 @@ def run_typed_pipeline(
     symptom_model=None,
     overwrite=False,
 ):
+    if not database_url:
+        # Yıkıcı bir işlem: hedef, ortam değişkeninden tahmin edilmez.
+        raise ValueError("Hedef veritabanı adresi açıkça verilmelidir.")
     if legacy_database_url and legacy_database_url == database_url:
         raise ValueError("Eski ve yeni veritabanı adresi aynı olamaz; eski veritabanı korunur.")
 
     conn = get_connection(database_url)
+    legacy = None
     try:
-        if _has_patient_data(conn) and not overwrite:
+        if legacy_database_url:
+            legacy = get_connection(legacy_database_url)
+            if _database_identity(legacy) == _database_identity(conn):
+                raise ValueError(
+                    "Eski ve yeni adres aynı veritabanına çıkıyor; eski veritabanı korunur."
+                )
+            legacy.read_only = True
+
+        filled = _non_empty_tables(conn)
+        if filled and not overwrite:
             raise DatabaseNotEmptyError(
-                "Hedef veritabanında zaten hasta kaydı var. Yalnızca bu veritabanını silip "
-                "yeniden kurmak için overwrite=True (komut satırında --overwrite) kullanın."
+                "Hedef veritabanında zaten veri var (dolu tablolar: "
+                + ", ".join(filled)
+                + "). Yalnızca bu veritabanını silip yeniden kurmak için overwrite=True "
+                "(komut satırında --overwrite) kullanın."
             )
 
         df = load_raw_excel(excel_path)
@@ -53,12 +96,8 @@ def run_typed_pipeline(
                 if isinstance(value, int)
             })
 
-        if legacy_database_url:
-            legacy = get_connection(legacy_database_url)
-            try:
-                report.update(copy_non_excel_data(legacy, conn))
-            finally:
-                legacy.close()
+        if legacy is not None:
+            report.update(copy_non_excel_data(legacy, conn))
 
         drug_dictionary = load_drug_dictionary(DEFAULT_DRUG_DICTIONARY_PATH)
         load_drug_dictionary_into_db(conn, drug_dictionary)
@@ -70,4 +109,6 @@ def run_typed_pipeline(
         report["semptom_kaydi"] = conn.execute("SELECT COUNT(*) FROM semptom_kaydi").fetchone()[0]
         return report
     finally:
+        if legacy is not None:
+            legacy.close()
         conn.close()

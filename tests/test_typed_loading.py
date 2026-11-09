@@ -233,3 +233,20 @@ def test_belge_gruplama(tmp_path):
         "SELECT form_kodu, ilk_sayfa, son_sayfa FROM belge ORDER BY ilk_sayfa"
     ).fetchall() == [("RH.FR.005", 1, 2), ("RH.FR.004", 3, 3), ("RH.FR.005", 4, 4)]
     assert report["belge"] == 3 and report["belge_sayfa"] == 4
+
+
+def test_etiket_ve_deger_ayri_hucrede_maskelenir(tmp_path):
+    rows = [
+        ("a.pdf", 1, None, "Hasta adı soyadı", "Ayşe Örnek"),
+        ("a.pdf", 1, None, "Telefon", "0532 111 22 33"),
+        ("a.pdf", 1, None, "Tel görüşmesi", "yapıldı"),
+    ]
+    conn, _ = load(tmp_path, rows, header("a.pdf", {1: "RH.FR.005"}))
+    ham = conn.execute("SELECT sol_metin, sag_metin FROM ham_satir ORDER BY id").fetchall()
+    assert ham[0] == ("Hasta adı soyadı", "[GİZLİ]")
+    assert ham[1][1] == "[GİZLİ]"
+    assert ham[2] == ("Tel görüşmesi", "yapıldı")  # bu bir etiket değil, klinik not
+    sonuc = [r[0] for r in conn.execute("SELECT ham_sonuc_metni FROM ziyaret ORDER BY id").fetchall()]
+    assert "Ayşe" not in " ".join(s or "" for s in sonuc) and "0532" not in " ".join(s or "" for s in sonuc)
+    notes = conn.execute("SELECT sonuc FROM hasta_takip_notu ORDER BY id").fetchall()
+    assert all("Ayşe" not in (n[0] or "") and "0532" not in (n[0] or "") for n in notes)

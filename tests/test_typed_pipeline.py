@@ -121,3 +121,34 @@ def test_manuel_demografi_oncelikli(inputs, tmp_path):
         "SELECT dogum_tarihi, dogum_tarihi_kaynagi, cinsiyet, cinsiyet_kaynagi FROM hasta"
     ).fetchone() == ("01.01.1970", "manual_review", "Erkek", "manual_review")
     assert report["manuel_demografi_eslesen_hasta"] == 1
+
+
+def test_yalniz_kullanici_olan_hedef_reddedilir(inputs):
+    url = fresh_database_url()
+    with get_connection(url) as conn:
+        create_schema(conn)
+        _user(conn, "doktor")
+        conn.commit()
+    with pytest.raises(DatabaseNotEmptyError) as error:
+        run(inputs, url)
+    assert "kullanici" in str(error.value)
+    # Reddedilen çalıştırma hiçbir şeyi silmemiş olmalı.
+    assert get_connection(url).execute("SELECT COUNT(*) FROM kullanici").fetchone()[0] == 1
+
+
+def test_ayni_veritabani_farkli_yazimla_reddedilir(inputs):
+    url = fresh_database_url()
+    with get_connection(url) as conn:
+        create_schema(conn)
+        conn.execute("INSERT INTO hasta (dosya_adi) VALUES ('korunmali')")
+        conn.commit()
+    same_database = f"{url}&application_name=baska-yazim"
+    with pytest.raises(ValueError):
+        run(inputs, url, legacy_database_url=same_database, overwrite=True)
+    assert get_connection(url).execute("SELECT COUNT(*) FROM hasta").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("url", ["", None])
+def test_acik_hedef_adresi_gerekir(inputs, url):
+    with pytest.raises(ValueError):
+        run(inputs, url)
