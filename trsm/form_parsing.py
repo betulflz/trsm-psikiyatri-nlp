@@ -8,6 +8,7 @@ import unicodedata
 
 from rapidfuzz import fuzz
 
+from trsm.deidentification import deidentify
 from trsm.demographic_extraction import extract_birth_date, extract_gender
 
 Row = tuple[str | None, str | None]
@@ -121,6 +122,12 @@ def _match_header(text, headers):
     return field, ""
 
 
+def is_identity_label(cell):
+    """Hücre yalnızca bir kimlik etiketi mi? `deidentification` etiket kayıt defterine dayanır."""
+    label = (cell or "").strip().rstrip(":=").strip()
+    return bool(label) and len(label) <= 40 and not re.search(r"[:=\d]", label) and bool(deidentify(f"{label}: x")["temizlenen"])
+
+
 def split_sections(rows, headers):
     """Satırları başlıklara göre alanlara böler; değeri `None` olan bölümler atılır."""
     normalized = {normalize_label(key): None for key in IDENTITY_HEADERS}
@@ -142,6 +149,8 @@ def split_sections(rows, headers):
             if matched is not None:
                 active, rest = matched
                 add(active, rest)
+            elif is_identity_label(cell):
+                active = None  # etiket ve ardından gelen değer atılır
             elif not is_printed_label(cell):
                 add(active, cell)
     return sections

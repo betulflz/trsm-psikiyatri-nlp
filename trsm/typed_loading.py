@@ -15,6 +15,7 @@ from trsm.form_parsing import (
     HOME_VISIT_HEADERS,
     PSYCHOEDUCATION_HEADERS,
     RISK_QUESTIONS,
+    is_identity_label,
     is_printed_label,
     parse_patient_info,
     parse_risk_rows,
@@ -42,15 +43,9 @@ def _mask(value):
     return deidentify(value)["metin"] if value else value
 
 
-def _is_identity_label(cell):
-    """Hücre yalnızca bir kimlik etiketi mi ("Hasta adı soyadı", "Telefon")?"""
-    label = (cell or "").strip().rstrip(":=").strip()
-    return bool(label) and len(label) <= 40 and bool(deidentify(f"{label}: x")["temizlenen"])
-
-
 def _mask_pair(sol, sag):
     """Etiket solda, değer sağdaki hücredeyse değeri tamamen gizler; yoksa hücreleri ayrı maskeler."""
-    if sag and _is_identity_label(sol):
+    if sag and is_identity_label(sol):
         return _mask(sol), "[GİZLİ]"
     return _mask(sol), _mask(sag)
 

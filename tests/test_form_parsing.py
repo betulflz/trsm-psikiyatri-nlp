@@ -152,3 +152,9 @@ def test_risk_belirsiz_eslesme_bos_kalir(monkeypatch):
         "b": normalize_label("SILAHLARA ERISIMI VAR MU"),
     })
     assert parse_risk_rows([("Silahlara erişimi var mı", "EVET")]) == []
+
+
+def test_kimlik_etiketleri_deidentify_kayit_defteriyle_atilir():
+    rows = [("Baba adı", "Ali Veli"), ("Yakını", "Ayşe Örnek"), ("GSM", "0555 111 22 33"),
+            ("Sicil No", "99887"), ("MEVCUT DURUM", "uykusuz")]
+    assert split_sections(rows, CARE_PLAN_HEADERS) == {"mevcut_durum": "uykusuz"}
