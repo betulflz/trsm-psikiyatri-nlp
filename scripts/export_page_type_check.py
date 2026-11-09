@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from trsm.db import get_connection
+from trsm.validation_export import _sanitize_csv_field
 
 COLUMNS = ["kaynak_klasor", "dosya_adi", "sayfa_no", "atanan_tur", "dogru_mu"]
 
@@ -33,7 +34,7 @@ def export_page_type_check(database_url, out_path, n=30, seed=42):
         writer = csv.writer(handle)
         writer.writerow(COLUMNS)
         for folder, filename, page, form_code in chosen:
-            writer.writerow([folder, filename, page, form_code, ""])
+            writer.writerow([_sanitize_csv_field(v) for v in (folder, filename, page, form_code)] + [""])
     return len(chosen)
 
 

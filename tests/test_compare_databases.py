@@ -75,3 +75,35 @@ def test_sayfa_kontrol_listesi(tmp_path):
     assert [r["sayfa_no"] for r in rows] == ["2", "3"]
     assert rows[0]["kaynak_klasor"] == "K" and rows[0]["dosya_adi"] == "a.pdf"
     assert rows[0]["atanan_tur"] == "RH.FR.005" and rows[0]["dogru_mu"] == ""
+
+
+def test_sayfa_kontrol_listesi_formul_enjeksiyonu(tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "export_page_type_check2", Path(__file__).parent.parent / "scripts" / "export_page_type_check.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    url = fresh_database_url()
+    with get_connection(url) as conn:
+        create_schema(conn)
+        hasta = conn.execute("INSERT INTO hasta (dosya_adi) VALUES ('K') RETURNING id").fetchone()[0]
+        conn.execute(
+            "INSERT INTO hasta_dosya (hasta_id, dosya_adi, kaynak_klasor) VALUES (%s, '=a.pdf', '=KLASOR')",
+            (hasta,),
+        )
+        belge = conn.execute(
+            "INSERT INTO belge (hasta_id, form_kodu, kaynak_dosya_adi) VALUES (%s, 'RH.FR.005', '=a.pdf') RETURNING id",
+            (hasta,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO belge_sayfa (belge_id, sayfa_no, tur_kaynagi) VALUES (%s, 2, 'onceki_sayfa')", (belge,)
+        )
+        conn.commit()
+    out = tmp_path / "k.csv"
+    module.export_page_type_check(url, out)
+    with open(out, encoding="utf-8-sig", newline="") as handle:
+        row = next(csv.DictReader(handle))
+    assert not row["kaynak_klasor"].startswith("=") and not row["dosya_adi"].startswith("=")
