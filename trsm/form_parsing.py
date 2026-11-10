@@ -125,8 +125,10 @@ def _match_header(text, headers):
 def _identity_label_regex():
     # deidentification etiket kayıt defteri tek kaynaktır; hücrenin TAMAMI bu etiketlerden
     # (arada "ve" olabilir) oluşuyorsa çıplak kimlik etiketidir.
-    one = "|".join(f"(?:{pattern})" for pattern, _ in _DEID_LABELS)
-    return re.compile(rf"(?:{one})(?:\s+(?:ve\s+)?(?:{one}))*", re.IGNORECASE)
+    base = "|".join(f"(?:{pattern})" for pattern, _ in _DEID_LABELS)
+    # "Hastanın yakını", "Ev adresi", "Cep telefonu": basit niteleyici + etiket de çıplak etikettir.
+    one = rf"(?:(?:hasta(?:n[ıi]n)?|ev|i[şs]|cep)\s+)?(?:{base})[ıiuü]?"
+    return re.compile(rf"{one}(?:\s+(?:ve\s+)?{one})*", re.IGNORECASE)
 
 
 _IDENTITY_LABEL_RE = _identity_label_regex()

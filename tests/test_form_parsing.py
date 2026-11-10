@@ -158,3 +158,12 @@ def test_kimlik_etiketleri_deidentify_kayit_defteriyle_atilir():
     rows = [("Baba adı", "Ali Veli"), ("Yakını", "Ayşe Örnek"), ("GSM", "0555 111 22 33"),
             ("Sicil No", "99887"), ("MEVCUT DURUM", "uykusuz")]
     assert split_sections(rows, CARE_PLAN_HEADERS) == {"mevcut_durum": "uykusuz"}
+
+
+def test_kimlik_etiketi_niteleyicili():
+    from trsm.form_parsing import is_identity_label
+
+    for label in ("Hastanın yakını", "Ev adresi", "Cep telefonu", "HASTA YAKINI", "Hasta adı soyadı"):
+        assert is_identity_label(label), label
+    for label in ("Hasta ve eşi", "Hasta ve eşi ile görüşüldü, yakını", "Hasta kontrol"):
+        assert not is_identity_label(label), label

@@ -50,11 +50,11 @@ def _database_identity(conn):
         raise ValueError(
             "Veritabanı kimliği doğrulanamadı (pg_control_system okunamıyor); yıkıcı işlem reddedildi."
         ) from None
-    database, schemas = conn.execute(
-        "SELECT current_database(), current_schemas(true)::text"
-    ).fetchone()
+    # drop_schema'nın vuracağı hedef: veritabanı + arama yolundaki İLK şema. Tüm arama yolu
+    # oturumdan oturuma değişebilir, bu yüzden kimliğe katılmaz.
+    database, schema = conn.execute("SELECT current_database(), current_schema()").fetchone()
     conn.rollback()
-    return cluster, database, schemas
+    return cluster, database, schema
 
 
 def run_typed_pipeline(

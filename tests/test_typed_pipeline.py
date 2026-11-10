@@ -211,3 +211,19 @@ def test_legacy_yoksa_kullanicili_hedef_overwrite_edilmez(inputs):
     with pytest.raises(ValueError):
         run(inputs, url, overwrite=True)
     assert get_connection(url).execute("SELECT COUNT(*) FROM kullanici").fetchone()[0] == 1
+
+
+def test_ayni_sema_farkli_search_path_reddedilir(inputs):
+    import re
+
+    url = fresh_database_url()
+    with get_connection(url) as conn:
+        create_schema(conn)
+        conn.execute("INSERT INTO hasta (dosya_adi) VALUES ('korunmali')")
+        conn.commit()
+    schema = re.search(r"pytest_[0-9a-f]+", url).group(0)
+    extended = url.replace(schema, schema + "%2Cpublic")
+    assert extended != url
+    with pytest.raises(ValueError):
+        run(inputs, url, legacy_database_url=extended, overwrite=True)
+    assert get_connection(url).execute("SELECT COUNT(*) FROM hasta").fetchone()[0] == 1
