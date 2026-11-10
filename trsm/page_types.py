@@ -15,6 +15,7 @@ from trsm.form_parsing import (
     CARE_PLAN_HEADERS,
     HOME_VISIT_HEADERS,
     PSYCHOEDUCATION_HEADERS,
+    _match_header,
     normalize_label,
     parse_patient_info,
     parse_risk_rows,
@@ -69,13 +70,14 @@ def excel_page_codes(df):
 
 
 def _header_hits(cells, headers):
-    """Hücrelerin kaç farklı bölüm başlığıyla (kimlik dışı) başladığı."""
+    """Hücrelerin kaç farklı (kimlik dışı) bölüm başlığıyla, `split_sections` ile AYNI kelime-sınırı
+    kuralıyla başladığı."""
+    normalized = {normalize_label(key): field for key, field in headers.items()}
     found = set()
     for cell in cells:
-        text = normalize_label(cell)
-        for key, field in headers.items():
-            if field and text.startswith(normalize_label(key)):
-                found.add(field)
+        matched = _match_header(cell, normalized)
+        if matched and matched[0]:
+            found.add(matched[0])
     return found
 
 
@@ -84,7 +86,7 @@ def _page_body_code(rows):
     cells = [c for row in rows for c in row if c]
     text = " ".join(cells)
     signatures = set()
-    if len(parse_risk_rows(rows)) >= 2:
+    if len(parse_risk_rows(rows)) >= 3:  # en az üç farklı basılı soru
         signatures.add("RH.FR.004")
     if len(_header_hits(cells, CARE_PLAN_HEADERS) - {"sonuc"}) >= 2:
         signatures.add("RH.FR.001")
@@ -95,7 +97,10 @@ def _page_body_code(rows):
     if "egitim_konulari" in psych and "degerlendirme" in psych:
         signatures.add("RH.FR.010")
     info = parse_patient_info(text)
-    if sum(1 for value in info.values() if value) >= 3:
+    # Cinsiyet/doğum tarihi tek başına imza değil; en az 3 ETİKETLİ alan gerekir.
+    labelled = [f for f in ("egitim", "medeni_durum", "meslek", "gelir", "barinma",
+                            "kimlerle_yasiyor", "oyku", "tani") if info[f]]
+    if len(labelled) >= 3:
         signatures.add("RH.FR.002")
     both = [r for r in parse_weight_rows(rows, []) if r["boy_cm"] and r["kilo_kg"]]
     if len(both) >= 2:

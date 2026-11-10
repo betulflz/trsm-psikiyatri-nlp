@@ -121,8 +121,10 @@ def test_govde_kelime_siralamasi():
 
 
 def test_govde_risk_sorulari():
-    body = _body({2: [("İntihar düşüncesi var mı", "HAYIR"), ("Silahlara erişimi var mı", "HAYIR")]})
-    assert body == {(pdf_key("a"), 2): "RH.FR.004"}
+    rows = [("İntihar düşüncesi var mı", "HAYIR"), ("Silahlara erişimi var mı", "HAYIR"),
+            ("Kendine zarar verme planı ya da niyeti var mı", "HAYIR")]
+    assert _body({2: rows}) == {(pdf_key("a"), 2): "RH.FR.004"}
+    assert _body({2: rows[:2]}) == {}  # iki soru yetmez: en az üç farklı soru
 
 
 def test_govde_hasta_bilgi_etiketleri():
@@ -150,7 +152,7 @@ def test_govde_belirsiz_ve_cakisan_sayfa_karar_vermez():
     assert _body({1: [("Sertralin 50 mg başlandı", "devam"), ("Olanzapin 120 mg", "iyi")]}) == {}
     # İki türün imzası birden varsa tahmin yok.
     both = _body({1: [("İntihar düşüncesi var mı", "HAYIR"), ("Silahlara erişimi var mı", "HAYIR"),
-                      ("MEVCUT DURUM", "x"), ("AMAÇ/HEDEF", "y")]})
+                      ("Kendine zarar verme planı ya da niyeti var mı", "HAYIR"), ("MEVCUT DURUM", "x"), ("AMAÇ/HEDEF", "y")]})
     assert both == {}
 
 
@@ -158,3 +160,19 @@ def test_govde_yalniz_istenen_sayfalar():
     df = pd.DataFrame({"Dosya": ["a", "a"], "Sayfa": [1, 2],
                        "Müdahale": ["Meslek: x", "Meslek: x"], "Sonuç": [None, None]})
     assert body_page_codes(df, only={(pdf_key("a"), 2)}) == {}
+
+
+def test_govde_tansiyon_kilo_sayilmaz():
+    assert _body({1: [("TA 120/80", "nabız 72"), ("TA 130/85", "iyi")]}) == {}
+    assert _body({1: [("TA: 120 / 80 mmHg", None), ("TA: 130/85", None)]}) == {}
+
+
+def test_govde_hasta_bilgi_yalniz_etiketli_alanlar_sayilir():
+    # Cinsiyet ve doğum tarihi tek başına imza değildir; en az 3 etiketli alan gerekir.
+    rows = [("Doğum Tarihi: 05.03.1980", "☑ Kadın"), ("Meslek: öğretmen", None)]
+    assert _body({1: rows}) == {}
+
+
+def test_govde_baslik_kelime_siniri():
+    rows = [("ZİYARETİN KAPSAMINI sorguladık", None), ("ÖNERİ yok", None)]
+    assert _body({1: rows}) == {}

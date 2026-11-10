@@ -273,9 +273,11 @@ def _load_document(cur, report, demographics, question_ids, hasta_id, pdf_name, 
              *[_mask(info[f]) for f in _INFO_TEXT_FIELDS]),
         )
         report["hasta_bilgi"] += 1
-        if info["dogum_tarihi"]:
+        # Demografi yalnızca türü başlıktan ya da Excel kodundan KESİN bilinen 002 belgelerinden alınır.
+        confirmed = all(source in ("vision_baslik", "excel_kod") for _, source in document["pages"])
+        if confirmed and info["dogum_tarihi"]:
             demographics[hasta_id]["dogum"].add(info["dogum_tarihi"])
-        if info["cinsiyet"]:
+        if confirmed and info["cinsiyet"]:
             demographics[hasta_id]["cinsiyet"].add(info["cinsiyet"])
     elif form_code == "RH.FR.004":
         for code, answer in parse_risk_rows([(r["sol"], r["sag"]) for r in document_rows]):

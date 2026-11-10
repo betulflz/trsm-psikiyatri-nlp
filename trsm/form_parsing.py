@@ -240,6 +240,7 @@ def parse_risk_rows(rows):
 
 
 _DATE_IN_TEXT = re.compile(r"\d{1,2}[./]\d{1,2}[./]\d{2,4}")
+_RATIO_IN_TEXT = re.compile(r"\d+(?:[.,]\d+)?\s*/\s*\d+(?:[.,]\d+)?")  # tansiyon 120/80, kesirler
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 
 
@@ -248,7 +249,7 @@ def _numbers(*cells):
     for cell in cells:
         if not cell:
             continue
-        for token in _NUMBER.findall(_DATE_IN_TEXT.sub(" ", str(cell))):
+        for token in _NUMBER.findall(_RATIO_IN_TEXT.sub(" ", _DATE_IN_TEXT.sub(" ", str(cell)))):
             values.append(float(token.replace(",", ".")))
     return values
 

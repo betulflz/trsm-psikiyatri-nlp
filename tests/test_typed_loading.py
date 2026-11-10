@@ -305,6 +305,7 @@ def test_basliksiz_sayfa_govdeden_tur_alir(tmp_path):
         ("a.pdf", 1, None, "Sertralin 50 mg", "devam"),
         ("a.pdf", 2, None, "İntihar düşüncesi var mı", "HAYIR"),
         ("a.pdf", 2, None, "Silahlara erişimi var mı", "HAYIR"),
+        ("a.pdf", 2, None, "Kendine zarar verme planı ya da niyeti var mı", "HAYIR"),
         ("a.pdf", 3, None, "Meslek: öğretmen", None),  # tek etiket: 002 imzası değil
     ]
     conn, _ = load(tmp_path, rows, header("a.pdf", {1: "RH.FR.005", 2: None, 3: None}))
@@ -313,3 +314,11 @@ def test_basliksiz_sayfa_govdeden_tur_alir(tmp_path):
            JOIN belge b ON b.id = bs.belge_id""").fetchall())
     assert got[2] == "RH.FR.004|govde_kelime"
     assert got[3] == "RH.FR.004|onceki_sayfa"  # tek etiket imza sayılmaz; 004 (devam eden tür) sürer
+
+
+def test_cikarimla_bulunan_002_demografiyi_yazmaz(tmp_path):
+    rows = [("a.pdf", 1, None, "Doğum Tarihi: 05.03.1980 Meslek: x Eğitim: y Gelir: z", "☑ Kadın")]
+    conn, _ = load(tmp_path, rows, header("a.pdf", {1: None}))
+    assert conn.execute("SELECT form_kodu FROM belge").fetchone() == ("RH.FR.002",)
+    assert conn.execute("SELECT dogum_tarihi FROM hasta_bilgi").fetchone() == ("05.03.1980",)
+    assert conn.execute("SELECT dogum_tarihi, cinsiyet FROM hasta").fetchone() == (None, None)
