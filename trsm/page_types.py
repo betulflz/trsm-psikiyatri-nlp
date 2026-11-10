@@ -11,10 +11,25 @@ from pathlib import Path
 
 import pandas as pd
 
+from trsm.form_parsing import (
+    CARE_PLAN_HEADERS,
+    HOME_VISIT_HEADERS,
+    PSYCHOEDUCATION_HEADERS,
+    normalize_label,
+    parse_patient_info,
+    parse_risk_rows,
+    parse_weight_rows,
+)
+
 VALID_CODES = frozenset({
     "RH.FR.001", "RH.FR.002", "RH.FR.003", "RH.FR.004", "RH.FR.005",
     "RH.FR.006", "RH.FR.008", "RH.FR.009", "RH.FR.010", "F-TRSM-07",
 })
+
+# Başlığı okunamayan sayfaya "önceki sayfanın türü devam eder" varsayımı yalnızca çok sayfalı
+# formlarda güvenilir (başlığı okunmuş çiftlerde devam oranı: 005 %85, 004 %74; 002 %52, 001 %62,
+# 003 %4, 006 %1). Diğer türlerde tahmin yerine `belirsiz` bırakılır.
+CARRY_TYPES = frozenset({"RH.FR.005", "RH.FR.004"})
 
 _CODE_PATTERN = re.compile(r"R\s?H\s?[.\-]?\s?F\s?R\s?[.\-]?\s?(\d{3})")
 
@@ -53,10 +68,68 @@ def excel_page_codes(df):
     return {page: counter.most_common(1)[0][0] for page, counter in counts.items()}
 
 
-def resolve_page_types(header, excel):
-    """{(pdf_key, sayfa): (kod | None, tur_kaynagi)} üretir."""
+def _header_hits(cells, headers):
+    """Hücrelerin kaç farklı bölüm başlığıyla (kimlik dışı) başladığı."""
+    found = set()
+    for cell in cells:
+        text = normalize_label(cell)
+        for key, field in headers.items():
+            if field and text.startswith(normalize_label(key)):
+                found.add(field)
+    return found
+
+
+def _page_body_code(rows):
+    """Sayfa içeriğinden tek bir türün imzası görünüyorsa o türü, yoksa None döner."""
+    cells = [c for row in rows for c in row if c]
+    text = " ".join(cells)
+    signatures = set()
+    if len(parse_risk_rows(rows)) >= 2:
+        signatures.add("RH.FR.004")
+    if len(_header_hits(cells, CARE_PLAN_HEADERS) - {"sonuc"}) >= 2:
+        signatures.add("RH.FR.001")
+    home = _header_hits(cells, HOME_VISIT_HEADERS)
+    if "kapsam" in home and len(home) >= 2:
+        signatures.add("RH.FR.006")
+    psych = _header_hits(cells, PSYCHOEDUCATION_HEADERS)
+    if "egitim_konulari" in psych and "degerlendirme" in psych:
+        signatures.add("RH.FR.010")
+    info = parse_patient_info(text)
+    if sum(1 for value in info.values() if value) >= 3:
+        signatures.add("RH.FR.002")
+    both = [r for r in parse_weight_rows(rows, []) if r["boy_cm"] and r["kilo_kg"]]
+    if len(both) >= 2:
+        signatures.add("RH.FR.003")
+    return next(iter(signatures)) if len(signatures) == 1 else None
+
+
+def body_page_codes(df, only=None):
+    """İçeriği tek bir türü gösteren sayfalar: {(pdf_key, sayfa): kod}. `only` verilirse yalnız o sayfalara bakar."""
+    pages = defaultdict(list)
+    for dosya, sayfa, sol, sag in zip(df["Dosya"], df["Sayfa"], df["Müdahale"], df["Sonuç"]):
+        if pd.isna(sayfa):
+            continue
+        key = (pdf_key(dosya), int(sayfa))
+        if only is not None and key not in only:
+            continue
+        clean = lambda v: None if pd.isna(v) or not str(v).strip() else str(v)
+        pages[key].append((clean(sol), clean(sag)))
+    codes = {}
+    for key, rows in pages.items():
+        code = _page_body_code(rows)
+        if code:
+            codes[key] = code
+    return codes
+
+
+def resolve_page_types(header, excel, body=None):
+    """{(pdf_key, sayfa): (kod | None, tur_kaynagi)} üretir.
+
+    Öncelik: başlık > Excel kodu > gövde kelimeleri > önceki sayfa (yalnız CARRY_TYPES) > belirsiz.
+    """
+    body = body or {}
     pages_by_pdf = defaultdict(set)
-    for key, page in list(header) + list(excel):
+    for key, page in list(header) + list(excel) + list(body):
         pages_by_pdf[key].add(page)
     result = {}
     for key, pages in pages_by_pdf.items():
@@ -66,7 +139,9 @@ def resolve_page_types(header, excel):
                 resolved = (header[(key, page)], "vision_baslik")
             elif excel.get((key, page)):
                 resolved = (excel[(key, page)], "excel_kod")
-            elif previous:
+            elif body.get((key, page)):
+                resolved = (body[(key, page)], "govde_kelime")
+            elif previous in CARRY_TYPES:
                 resolved = (previous, "onceki_sayfa")
             else:
                 resolved = (None, "belirsiz")

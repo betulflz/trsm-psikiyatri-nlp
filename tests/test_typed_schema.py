@@ -66,3 +66,16 @@ def test_tur_kaynagi_kisiti():
                 "INSERT INTO belge_sayfa (belge_id, sayfa_no, tur_kaynagi) VALUES (%s, 1, 'baska')",
                 (belge_id,),
             )
+
+
+def test_govde_kelime_kaynagi_kabul_edilir():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        hasta_id = conn.execute("INSERT INTO hasta (dosya_adi) VALUES ('x') RETURNING id").fetchone()[0]
+        belge_id = conn.execute(
+            "INSERT INTO belge (hasta_id, kaynak_dosya_adi) VALUES (%s, 'x') RETURNING id", (hasta_id,)
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO belge_sayfa (belge_id, sayfa_no, tur_kaynagi) VALUES (%s, 1, 'govde_kelime')",
+            (belge_id,),
+        )

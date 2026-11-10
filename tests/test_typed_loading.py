@@ -298,3 +298,18 @@ def test_gorusulen_kisi_yalniz_yakinlik(tmp_path):
     conn, _ = load(tmp_path, rows, header("a.pdf", {1: "RH.FR.006"}))
     value = conn.execute("SELECT gorusulen_kisi FROM ev_ziyareti").fetchone()[0]
     assert value == "anne, komşu"
+
+
+def test_basliksiz_sayfa_govdeden_tur_alir(tmp_path):
+    rows = [
+        ("a.pdf", 1, None, "Sertralin 50 mg", "devam"),
+        ("a.pdf", 2, None, "İntihar düşüncesi var mı", "HAYIR"),
+        ("a.pdf", 2, None, "Silahlara erişimi var mı", "HAYIR"),
+        ("a.pdf", 3, None, "Meslek: öğretmen", None),  # tek etiket: 002 imzası değil
+    ]
+    conn, _ = load(tmp_path, rows, header("a.pdf", {1: "RH.FR.005", 2: None, 3: None}))
+    got = dict(conn.execute(
+        """SELECT bs.sayfa_no, b.form_kodu || '|' || bs.tur_kaynagi FROM belge_sayfa bs
+           JOIN belge b ON b.id = bs.belge_id""").fetchall())
+    assert got[2] == "RH.FR.004|govde_kelime"
+    assert got[3] == "RH.FR.004|onceki_sayfa"  # tek etiket imza sayılmaz; 004 (devam eden tür) sürer

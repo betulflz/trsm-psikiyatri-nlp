@@ -22,7 +22,7 @@ from trsm.form_parsing import (
     parse_weight_rows,
     split_sections,
 )
-from trsm.page_types import excel_page_codes, pdf_key, resolve_page_types
+from trsm.page_types import body_page_codes, excel_page_codes, pdf_key, resolve_page_types
 from trsm.form_parsing import normalize_label
 from trsm.patient_consolidation import _person_key, build_document_folder_map
 
@@ -95,7 +95,13 @@ def load_typed_database(conn, df, header_codes, source_roots):
     df = df.reset_index(drop=True)
     # Boş sayfa numarası, aynı PDF'in Excel sırasındaki önceki satırının sayfasını alır.
     df["Sayfa"] = df.groupby(df["Dosya"].map(pdf_key))["Sayfa"].ffill().fillna(0)
-    page_types = resolve_page_types(header_codes, excel_page_codes(df))
+    excel_codes = excel_page_codes(df)
+    # Gövde kelimelerine yalnız başlığı da Excel kodu da olmayan sayfalar için bakılır.
+    pending = {
+        (pdf_key(d), int(p)) for d, p in zip(df["Dosya"], df["Sayfa"])
+        if not header_codes.get((pdf_key(d), int(p))) and (pdf_key(d), int(p)) not in excel_codes
+    }
+    page_types = resolve_page_types(header_codes, excel_codes, body_page_codes(df, only=pending))
 
     report_counts = defaultdict(int)
     # PDF → sayfa → satırlar (Excel sırası korunur).

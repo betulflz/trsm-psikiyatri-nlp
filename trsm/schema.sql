@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS belge_sayfa (
     belge_id INTEGER NOT NULL REFERENCES belge(id),
     sayfa_no INTEGER NOT NULL,
     tur_kaynagi TEXT NOT NULL
-        CHECK (tur_kaynagi IN ('vision_baslik', 'excel_kod', 'onceki_sayfa', 'belirsiz')),
+        CHECK (tur_kaynagi IN ('vision_baslik', 'excel_kod', 'govde_kelime', 'onceki_sayfa', 'belirsiz')),
     UNIQUE (belge_id, sayfa_no)
 );
 

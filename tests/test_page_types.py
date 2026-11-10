@@ -87,3 +87,74 @@ def test_excel_kodu_bos_sayfa_cokertmez():
     df = pd.DataFrame({"Dosya": ["a", "a"], "Sayfa": [float("nan"), 2],
                        "Müdahale": ["RH.FR.005", "RH.FR.001"], "Sonuç": [None, None]})
     assert excel_page_codes(df) == {(pdf_key("a"), 2): "RH.FR.001"}
+
+
+from trsm.page_types import CARRY_TYPES, body_page_codes  # noqa: E402
+
+
+def _body(rows_by_page):
+    """{sayfa: [(müdahale, sonuç), ...]} -> body_page_codes sonucu (PDF 'a')."""
+    records = [("a", page, m, s) for page, rows in rows_by_page.items() for m, s in rows]
+    df = pd.DataFrame(records, columns=["Dosya", "Sayfa", "Müdahale", "Sonuç"])
+    return body_page_codes(df)
+
+
+def test_carry_yalniz_devam_eden_turler():
+    assert CARRY_TYPES == frozenset({"RH.FR.005", "RH.FR.004"})
+    a = pdf_key("a")
+    for code, carried in (("RH.FR.005", True), ("RH.FR.004", True), ("RH.FR.002", False),
+                          ("RH.FR.003", False), ("RH.FR.006", False), ("RH.FR.001", False)):
+        result = resolve_page_types({(a, 1): code, (a, 2): None}, {})
+        assert result[(a, 2)] == ((code, "onceki_sayfa") if carried else (None, "belirsiz")), code
+
+
+def test_govde_kelime_siralamasi():
+    a = pdf_key("a")
+    body = {(a, 2): "RH.FR.003"}
+    assert resolve_page_types({(a, 1): "RH.FR.005", (a, 2): None}, {}, body)[(a, 2)] == (
+        "RH.FR.003", "govde_kelime")
+    # Excel kodu gövdeden güçlüdür; başlık hepsinden güçlüdür.
+    assert resolve_page_types({(a, 2): None}, {(a, 2): "RH.FR.001"}, body)[(a, 2)] == (
+        "RH.FR.001", "excel_kod")
+    assert resolve_page_types({(a, 2): "RH.FR.006"}, {(a, 2): "RH.FR.001"}, body)[(a, 2)] == (
+        "RH.FR.006", "vision_baslik")
+
+
+def test_govde_risk_sorulari():
+    body = _body({2: [("İntihar düşüncesi var mı", "HAYIR"), ("Silahlara erişimi var mı", "HAYIR")]})
+    assert body == {(pdf_key("a"), 2): "RH.FR.004"}
+
+
+def test_govde_hasta_bilgi_etiketleri():
+    body = _body({1: [("Meslek: öğretmen", None), ("Medeni durum: evli", None), ("Eğitim: lise", None)]})
+    assert body == {(pdf_key("a"), 1): "RH.FR.002"}
+
+
+def test_govde_kilo():
+    body = _body({3: [("165", "72,5"), ("166", "73")]})
+    assert body == {(pdf_key("a"), 3): "RH.FR.003"}
+
+
+def test_govde_ev_ziyareti_bakim_plani_psikoegitim():
+    body = _body({
+        1: [("ZİYARETİN KAPSAMI", "ilaç kontrolü"), ("ÖNERİ", "kontrol")],
+        2: [("MEVCUT DURUM", "uykusuz"), ("AMAÇ/HEDEF", "uyku düzeni")],
+        3: [("EĞİTİM KONULARI", "ilaç uyumu"), ("DEĞERLENDİRME", "katıldı")],
+    })
+    a = pdf_key("a")
+    assert body == {(a, 1): "RH.FR.006", (a, 2): "RH.FR.001", (a, 3): "RH.FR.010"}
+
+
+def test_govde_belirsiz_ve_cakisan_sayfa_karar_vermez():
+    # Takip notu: ilaç dozundaki sayılar kilo/boy sanılmamalı.
+    assert _body({1: [("Sertralin 50 mg başlandı", "devam"), ("Olanzapin 120 mg", "iyi")]}) == {}
+    # İki türün imzası birden varsa tahmin yok.
+    both = _body({1: [("İntihar düşüncesi var mı", "HAYIR"), ("Silahlara erişimi var mı", "HAYIR"),
+                      ("MEVCUT DURUM", "x"), ("AMAÇ/HEDEF", "y")]})
+    assert both == {}
+
+
+def test_govde_yalniz_istenen_sayfalar():
+    df = pd.DataFrame({"Dosya": ["a", "a"], "Sayfa": [1, 2],
+                       "Müdahale": ["Meslek: x", "Meslek: x"], "Sonuç": [None, None]})
+    assert body_page_codes(df, only={(pdf_key("a"), 2)}) == {}
