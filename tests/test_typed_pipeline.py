@@ -152,3 +152,62 @@ def test_ayni_veritabani_farkli_yazimla_reddedilir(inputs):
 def test_acik_hedef_adresi_gerekir(inputs, url):
     with pytest.raises(ValueError):
         run(inputs, url)
+
+
+def _legacy_with_anon(legacy_url):
+    with get_connection(legacy_url) as legacy:
+        create_schema(legacy)
+        anon = legacy.execute(
+            "INSERT INTO hasta (dosya_adi) VALUES ('ANON-XYZ') RETURNING id"
+        ).fetchone()[0]
+        visit = legacy.execute(
+            "INSERT INTO ziyaret (hasta_id, ham_mudahale_metni) VALUES (%s, 'Stilizan 5mg tb -> 3x1') RETURNING id",
+            (anon,),
+        ).fetchone()[0]
+        legacy.execute(
+            "INSERT INTO ilac_kullanimi (ziyaret_id, ilac_adi_normalize, ilac_adi_ham, eslesme_guveni) "
+            "VALUES (%s, 'Stilizan', 'Stilizan', 1.0)", (visit,))
+        legacy.execute("INSERT INTO semptom_kaydi (ziyaret_id, ifade_ham) VALUES (%s, 'uykusuzluk')", (visit,))
+        legacy.commit()
+
+
+def test_anon_ilac_ve_semptom_ciftlenmez(inputs):
+    url, legacy_url = fresh_database_url(), fresh_database_url()
+    _legacy_with_anon(legacy_url)
+    run(inputs, url, legacy_database_url=legacy_url)
+    conn = get_connection(url)
+    assert conn.execute(
+        """SELECT COUNT(*) FROM ilac_kullanimi i JOIN ziyaret z ON z.id = i.ziyaret_id
+           JOIN hasta h ON h.id = z.hasta_id WHERE h.dosya_adi = 'ANON-XYZ'"""
+    ).fetchone()[0] == 1
+    assert conn.execute(
+        """SELECT COUNT(*) FROM semptom_kaydi s JOIN ziyaret z ON z.id = s.ziyaret_id
+           JOIN hasta h ON h.id = z.hasta_id WHERE h.dosya_adi = 'ANON-XYZ'"""
+    ).fetchone()[0] == 1
+
+
+def test_overwrite_girdi_hatasinda_hedefi_silmez(inputs, tmp_path):
+    from pathlib import Path
+
+    url = fresh_database_url()
+    run(inputs, url)
+    before = get_connection(url).execute("SELECT COUNT(*) FROM hasta").fetchone()[0]
+    root = Path(inputs["roots"][0])
+    (root / "Kisi2").mkdir()
+    (root / "Kisi2" / "test.pdf").write_bytes(b"")  # aynı PDF adı iki klasörde
+    with pytest.raises(ValueError) as error:
+        run(inputs, url, overwrite=True)
+    assert "Kisi1" not in str(error.value) and "test.pdf" not in str(error.value)
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+    assert get_connection(url).execute("SELECT COUNT(*) FROM hasta").fetchone()[0] == before
+
+
+def test_legacy_yoksa_kullanicili_hedef_overwrite_edilmez(inputs):
+    url = fresh_database_url()
+    with get_connection(url) as conn:
+        create_schema(conn)
+        _user(conn, "doktor")
+        conn.commit()
+    with pytest.raises(ValueError):
+        run(inputs, url, overwrite=True)
+    assert get_connection(url).execute("SELECT COUNT(*) FROM kullanici").fetchone()[0] == 1

@@ -77,3 +77,13 @@ def test_excelde_olup_basliktan_eksik_sayfa_yer_alir():
     result = resolve_page_types({(a, 1): "RH.FR.005"}, {(a, 3): "RH.FR.001"})
     assert result[(a, 3)] == ("RH.FR.001", "excel_kod")
     assert (a, 3) in result
+
+
+def test_pdf_key_pdf_oncesi_bosluk():
+    assert pdf_key("X .pdf") == pdf_key("x.pdf") == pdf_key("x")
+
+
+def test_excel_kodu_bos_sayfa_cokertmez():
+    df = pd.DataFrame({"Dosya": ["a", "a"], "Sayfa": [float("nan"), 2],
+                       "Müdahale": ["RH.FR.005", "RH.FR.001"], "Sonuç": [None, None]})
+    assert excel_page_codes(df) == {(pdf_key("a"), 2): "RH.FR.001"}

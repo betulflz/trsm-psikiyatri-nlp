@@ -138,7 +138,7 @@ def test_serbest_metin_sutunlari_maskelenir(tmp_path):
     gorusulen, oneri = conn.execute("SELECT gorusulen_kisi, oneri FROM ev_ziyareti").fetchone()
     meslek = conn.execute("SELECT meslek FROM hasta_bilgi").fetchone()[0]
     for value in (gorusulen, oneri, meslek):
-        assert "0532" not in value and "Ayşe Hanım" not in value
+        assert "0532" not in (value or "") and "Ayşe Hanım" not in (value or "")
 
 
 def test_ayni_klasor_tek_hasta(tmp_path):
@@ -250,3 +250,51 @@ def test_etiket_ve_deger_ayri_hucrede_maskelenir(tmp_path):
     assert "Ayşe" not in " ".join(s or "" for s in sonuc) and "0532" not in " ".join(s or "" for s in sonuc)
     notes = conn.execute("SELECT sonuc FROM hasta_takip_notu ORDER BY id").fetchall()
     assert all("Ayşe" not in (n[0] or "") and "0532" not in (n[0] or "") for n in notes)
+
+
+def test_bos_sayfa_ve_nat_yuklemeyi_cokertmez(tmp_path):
+    rows = [
+        ("a.pdf", 1, "01.02.2023", "Sertralin 50 mg", "devam"),
+        ("a.pdf", float("nan"), pd.NaT, "RH.FR.005 Olanzapin", "devam"),
+    ]
+    conn, report = load(tmp_path, rows, header("a.pdf", {1: "RH.FR.005"}))
+    assert report["ham_satir"] == 2
+    # Boş sayfa numarası, Excel sırasındaki önceki satırın sayfasını alır.
+    assert conn.execute("SELECT COUNT(*) FROM belge_sayfa").fetchone()[0] == 1
+
+
+def test_klasor_adi_bosluk_farki_ayni_hasta(tmp_path):
+    rows = [("a.pdf", 1, None, "n", "x"), ("b.pdf", 1, None, "n", "x")]
+    codes = {**header("a.pdf", {1: "RH.FR.005"}), **header("b.pdf", {1: "RH.FR.005"})}
+    conn, report = load(tmp_path, rows, codes,
+                        folders={"Ayşe Örnek": ["a.pdf"], "Ayşe  Örnek": ["b.pdf"]})
+    assert report["hasta"] == 1 and report["pdf"] == 2
+
+
+def test_bosluklu_pdf_adi_klasorle_eslesir(tmp_path):
+    rows = [("x .pdf", 1, None, "n", "x")]
+    conn, report = load(tmp_path, rows, header("x .pdf", {1: "RH.FR.005"}), folders={"K": ["x.pdf"]})
+    assert report["pdf_klasorsuz"] == 0 and conn.execute("SELECT dosya_adi FROM hasta").fetchone() == ("K",)
+
+
+def test_cok_kelimeli_klinik_hucre_gizlenmez():
+    from trsm.typed_loading import _mask_pair
+
+    assert _mask_pair("Hasta ve eşi", "Lustral 50 mg")[1] == "Lustral 50 mg"
+    assert _mask_pair("Hasta ve eşi ile görüşüldü, yakını", "Lustral 50 mg")[1] == "Lustral 50 mg"
+    assert _mask_pair("Kontrol için telefonla aranacak cep", "Lustral 50 mg")[1] == "Lustral 50 mg"
+    assert _mask_pair("Hasta adı soyadı", "Ayşe Örnek")[1] == "[GİZLİ]"
+    assert _mask_pair("ADI SOYADI", "Ayşe Örnek")[1] == "[GİZLİ]"
+
+
+def test_gizlenen_etiket_deger_sayilir(tmp_path):
+    rows = [("a.pdf", 1, None, "Hasta adı soyadı", "Ayşe Örnek"), ("a.pdf", 1, None, "not", "x")]
+    _, report = load(tmp_path, rows, header("a.pdf", {1: "RH.FR.005"}))
+    assert report["etiket_deger_gizlenen"] == 1
+
+
+def test_gorusulen_kisi_yalniz_yakinlik(tmp_path):
+    rows = [("a.pdf", 1, None, "HASTA DIŞINDA GÖRÜŞÜLEN", "Annesi Fatma Örnek ve komşusu")]
+    conn, _ = load(tmp_path, rows, header("a.pdf", {1: "RH.FR.006"}))
+    value = conn.execute("SELECT gorusulen_kisi FROM ev_ziyareti").fetchone()[0]
+    assert value == "anne, komşu"

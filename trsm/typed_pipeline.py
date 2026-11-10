@@ -12,6 +12,7 @@ from .legacy_copy import copy_non_excel_data
 from .manual_demographic_import import import_manual_demographics
 from .medication_pipeline import run_medication_extraction
 from .page_types import load_header_codes
+from .patient_consolidation import build_document_folder_map
 from .pipeline import DEFAULT_DRUG_DICTIONARY_PATH, DatabaseNotEmptyError
 from .symptom_pipeline import run_symptom_extraction
 from .typed_loading import load_typed_database
@@ -31,18 +32,29 @@ def _non_empty_tables(conn):
     ]
 
 
+def _has_anon_patients(conn):
+    return table_exists(conn, "hasta") and conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM hasta WHERE dosya_adi LIKE 'ANON-%%')"
+    ).fetchone()[0]
+
+
 def _database_identity(conn):
-    """Bağlantının gerçekte hangi kümede/veritabanında/şemada olduğu (adres yazımından bağımsız)."""
+    """Bağlantının gerçekte hangi kümede/veritabanında/şemada olduğu (adres yazımından bağımsız).
+
+    Küme kimliği okunamazsa çalışma durur (fail-closed): yanlış veritabanını silmektense reddet.
+    """
     try:
         cluster = conn.execute("SELECT system_identifier FROM pg_control_system()").fetchone()[0]
     except Exception:
         conn.rollback()
-        cluster = tuple(conn.execute(
-            "SELECT inet_server_addr()::text, inet_server_port()"
-        ).fetchone())
-    database, schema = conn.execute("SELECT current_database(), current_schema()").fetchone()
+        raise ValueError(
+            "Veritabanı kimliği doğrulanamadı (pg_control_system okunamıyor); yıkıcı işlem reddedildi."
+        ) from None
+    database, schemas = conn.execute(
+        "SELECT current_database(), current_schemas(true)::text"
+    ).fetchone()
     conn.rollback()
-    return cluster, database, schema
+    return cluster, database, schemas
 
 
 def run_typed_pipeline(
@@ -73,6 +85,13 @@ def run_typed_pipeline(
             legacy.read_only = True
 
         filled = _non_empty_tables(conn)
+        if overwrite and legacy is None and (
+            ("kullanici" in filled) or _has_anon_patients(conn)
+        ):
+            raise ValueError(
+                "Hedefte kullanıcı hesabı ya da ANON kayıtları var; bunlar Excel'den üretilemez. "
+                "Silmeden önce --legacy-database-url ile taşınacakları eski veritabanını verin."
+            )
         if filled and not overwrite:
             raise DatabaseNotEmptyError(
                 "Hedef veritabanında zaten veri var (dolu tablolar: "
@@ -81,6 +100,14 @@ def run_typed_pipeline(
                 "(komut satırında --overwrite) kullanın."
             )
 
+        # Girdi, hedef silinmeden ÖNCE doğrulanır. Hata mesajı hasta/PDF adı taşımaz (KVKK).
+        try:
+            build_document_folder_map(source_roots)
+        except ValueError:
+            raise ValueError(
+                "Bir PDF adı birden fazla kişi klasöründe bulundu; ayrıntı KVKK nedeniyle gizlendi. "
+                "Hedef veritabanına dokunulmadı."
+            ) from None
         df = load_raw_excel(excel_path)
         header_codes = load_header_codes(header_csv)
 
@@ -96,14 +123,17 @@ def run_typed_pipeline(
                 if isinstance(value, int)
             })
 
-        if legacy is not None:
-            report.update(copy_non_excel_data(legacy, conn))
 
         drug_dictionary = load_drug_dictionary(DEFAULT_DRUG_DICTIONARY_PATH)
         load_drug_dictionary_into_db(conn, drug_dictionary)
         surface_form_index = build_surface_form_index(drug_dictionary)
         run_medication_extraction(conn, surface_form_index)
         run_symptom_extraction(conn, model=symptom_model, surface_form_index=surface_form_index)
+
+        # ANON kayıtları kendi ilaç/semptom satırlarıyla gelir; çıkarım bittikten SONRA
+        # kopyalanır ki çıkarım onları ikinci kez işlemesin.
+        if legacy is not None:
+            report.update(copy_non_excel_data(legacy, conn))
 
         report["ilac_kullanimi"] = conn.execute("SELECT COUNT(*) FROM ilac_kullanimi").fetchone()[0]
         report["semptom_kaydi"] = conn.execute("SELECT COUNT(*) FROM semptom_kaydi").fetchone()[0]

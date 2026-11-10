@@ -23,7 +23,8 @@ from trsm.form_parsing import (
     split_sections,
 )
 from trsm.page_types import excel_page_codes, pdf_key, resolve_page_types
-from trsm.patient_consolidation import build_document_folder_map
+from trsm.form_parsing import normalize_label
+from trsm.patient_consolidation import _person_key, build_document_folder_map
 
 CLINICAL_FORMS = ("RH.FR.005", "RH.FR.001")
 _DATE_TOKEN = re.compile(r"\d{1,2}[./]\d{1,2}[./]\d{4}")
@@ -43,11 +44,34 @@ def _mask(value):
     return deidentify(value)["metin"] if value else value
 
 
-def _mask_pair(sol, sag):
+def _mask_pair(sol, sag, report=None):
     """Etiket solda, değer sağdaki hücredeyse değeri tamamen gizler; yoksa hücreleri ayrı maskeler."""
     if sag and is_identity_label(sol):
+        if report is not None:
+            report["etiket_deger_gizlenen"] += 1
         return _mask(sol), "[GİZLİ]"
     return _mask(sol), _mask(sag)
+
+
+_RELATIONSHIPS = (
+    ("ANNE", "anne"), ("BABA", "baba"), ("EŞ", "eş"), ("KARDEŞ", "kardeş"), ("ÇOCUK", "çocuk"),
+    ("OĞL", "oğul"), ("KIZ", "kız"), ("YAKIN", "yakın"), ("KOMŞU", "komşu"),
+    ("AKRABA", "akraba"), ("BAKICI", "bakıcı"), ("HEMŞIRE", "hemşire"), ("DOKTOR", "doktor"),
+)
+
+
+def _relationship_only(text):
+    """Görüşülen kişi alanından yalnızca yakınlık derecesini bırakır; isim asla saklanmaz."""
+    found = []
+    for word in normalize_label(text).split():
+        for stem, name in _RELATIONSHIPS:
+            if word.startswith(stem) and name not in found:
+                found.append(name)
+    return ", ".join(found) or None
+
+
+def _date(value):
+    return None if pd.isna(value) else parse_tarih(value)
 
 
 def _section_date(text, fallback):
@@ -69,19 +93,22 @@ def _group_documents(pages):
 def load_typed_database(conn, df, header_codes, source_roots):
     folder_map = {pdf_key(k): v for k, v in build_document_folder_map(source_roots).items()}
     df = df.reset_index(drop=True)
+    # Boş sayfa numarası, aynı PDF'in Excel sırasındaki önceki satırının sayfasını alır.
+    df["Sayfa"] = df.groupby(df["Dosya"].map(pdf_key))["Sayfa"].ffill().fillna(0)
     page_types = resolve_page_types(header_codes, excel_page_codes(df))
 
+    report_counts = defaultdict(int)
     # PDF → sayfa → satırlar (Excel sırası korunur).
     pdfs = {}
     for record in df.to_dict("records"):
         key = pdf_key(record["Dosya"])
         pdf = pdfs.setdefault(key, {"display": str(record["Dosya"]), "pages": defaultdict(list)})
-        page = 0 if pd.isna(record["Sayfa"]) else int(record["Sayfa"])
+        page = int(record["Sayfa"])
         sol, sag = _clean(record["Müdahale"]), _clean(record["Sonuç"])
-        sol_mask, sag_mask = _mask_pair(sol, sag)
+        sol_mask, sag_mask = _mask_pair(sol, sag, report_counts)
         pdf["pages"][page].append({
             "sol": sol, "sag": sag, "sol_mask": sol_mask, "sag_mask": sag_mask,
-            "tarih": parse_tarih(record["Tarih"]),
+            "tarih": _date(record["Tarih"]),
         })
 
     cur = conn.cursor()
@@ -91,9 +118,10 @@ def load_typed_database(conn, df, header_codes, source_roots):
     )
     question_ids = dict(cur.execute("SELECT kod, id FROM risk_sorusu").fetchall())
 
-    report = defaultdict(int)
+    report = report_counts
     report["excel_satiri"] = len(df)
     patient_ids = {}
+    person_names = {}
     demographics = defaultdict(lambda: {"dogum": set(), "cinsiyet": set()})
 
     for key, pdf in pdfs.items():
@@ -102,6 +130,8 @@ def load_typed_database(conn, df, header_codes, source_roots):
         if folder is None:
             report["pdf_klasorsuz"] += 1
         person = folder or display
+        person_key = _person_key(person)
+        person = person_names.setdefault(person_key, person)
         if person not in patient_ids:
             patient_ids[person] = cur.execute(
                 "INSERT INTO hasta (dosya_adi) VALUES (%s) RETURNING id", (person,)
@@ -139,7 +169,7 @@ def load_typed_database(conn, df, header_codes, source_roots):
         "excel_satiri", "ham_satir", "hasta", "pdf", "pdf_klasorsuz", "belge", "belge_sayfa",
         "belirsiz_sayfa", "ziyaret", "hasta_takip_notu", "bakim_plani_satiri", "hasta_bilgi",
         "risk_cevabi", "kilo_olcumu", "ev_ziyareti", "psikoegitim", "dogum_tarihi_bulunan",
-        "cinsiyet_bulunan",
+        "cinsiyet_bulunan", "etiket_deger_gizlenen",
     )}
     result.update(report)
     return result
@@ -267,8 +297,8 @@ def _load_document(cur, report, demographics, question_ids, hasta_id, pdf_name, 
                        (belge_id, tarih, gorusulen_kisi, kapsam, bakim_plani, oneri)
                        VALUES (%s, %s, %s, %s, %s, %s)""",
                     (belge_id, _section_date(sections.get("tarih"), rows[0]["dolu_tarih"]),
-                     *[_mask(sections.get(f)) for f in (
-                         "gorusulen_kisi", "kapsam", "bakim_plani", "oneri")]),
+                     _relationship_only(sections.get("gorusulen_kisi")),
+                     *[_mask(sections.get(f)) for f in ("kapsam", "bakim_plani", "oneri")]),
                 )
                 report["ev_ziyareti"] += 1
     elif form_code == "RH.FR.010":

@@ -36,8 +36,9 @@ def main():
             legacy_database_url=args.legacy_database_url,
             overwrite=args.overwrite,
         )
-    except DatabaseNotEmptyError as error:
-        print(error)
+    except (DatabaseNotEmptyError, ValueError) as error:
+        # Mesajlar hasta/PDF adı taşımayacak biçimde yazılmıştır; traceback basılmaz.
+        print(f"Durduruldu: {error}")
         return 1
     # Yalnızca toplu sayılar yazılır; hasta adı, dosya adı, metin yazılmaz.
     for key, value in report.items():

@@ -9,6 +9,8 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import pandas as pd
+
 VALID_CODES = frozenset({
     "RH.FR.001", "RH.FR.002", "RH.FR.003", "RH.FR.004", "RH.FR.005",
     "RH.FR.006", "RH.FR.008", "RH.FR.009", "RH.FR.010", "F-TRSM-07",
@@ -21,7 +23,7 @@ def pdf_key(name):
     """Excel `Dosya` değeri ile PDF dosya adını aynı anahtara indirir."""
     text = unicodedata.normalize("NFC", str(name)).strip()
     text = re.sub(r"\s+", " ", text).casefold()
-    return re.sub(r"\.pdf$", "", text)
+    return re.sub(r"\s*\.pdf$", "", text)
 
 
 def load_header_codes(csv_path):
@@ -44,6 +46,8 @@ def excel_page_codes(df):
     found = text.str.extract(_CODE_PATTERN)[0]
     counts = defaultdict(Counter)
     for dosya, sayfa, digits in zip(df["Dosya"], df["Sayfa"], found):
+        if pd.isna(sayfa):
+            continue  # sayfa numarasız satır bir sayfaya anahtarlanamaz
         if isinstance(digits, str) and f"RH.FR.{digits}" in VALID_CODES:
             counts[(pdf_key(dosya), int(sayfa))][f"RH.FR.{digits}"] += 1
     return {page: counter.most_common(1)[0][0] for page, counter in counts.items()}

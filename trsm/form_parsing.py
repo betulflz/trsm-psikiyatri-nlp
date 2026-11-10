@@ -8,7 +8,7 @@ import unicodedata
 
 from rapidfuzz import fuzz
 
-from trsm.deidentification import deidentify
+from trsm.deidentification import _LABELS as _DEID_LABELS
 from trsm.demographic_extraction import extract_birth_date, extract_gender
 
 Row = tuple[str | None, str | None]
@@ -122,10 +122,23 @@ def _match_header(text, headers):
     return field, ""
 
 
+def _identity_label_regex():
+    # deidentification etiket kayıt defteri tek kaynaktır; hücrenin TAMAMI bu etiketlerden
+    # (arada "ve" olabilir) oluşuyorsa çıplak kimlik etiketidir.
+    one = "|".join(f"(?:{pattern})" for pattern, _ in _DEID_LABELS)
+    return re.compile(rf"(?:{one})(?:\s+(?:ve\s+)?(?:{one}))*", re.IGNORECASE)
+
+
+_IDENTITY_LABEL_RE = _identity_label_regex()
+
+
 def is_identity_label(cell):
-    """Hücre yalnızca bir kimlik etiketi mi? `deidentification` etiket kayıt defterine dayanır."""
+    """Hücre yalnızca bir kimlik etiketi mi ("Hasta adı soyadı", "GSM")? Klinik metin değil."""
     label = (cell or "").strip().rstrip(":=").strip()
-    return bool(label) and len(label) <= 40 and not re.search(r"[:=\d]", label) and bool(deidentify(f"{label}: x")["temizlenen"])
+    if not label or len(label) > 40 or re.search(r"[:=\d]", label):
+        return False
+    label = label.replace("İ", "i").replace("I", "ı")  # Türkçe büyük harf güvenli küçültme
+    return _IDENTITY_LABEL_RE.fullmatch(label) is not None
 
 
 def split_sections(rows, headers):
