@@ -197,3 +197,31 @@ CREATE INDEX IF NOT EXISTS idx_belge_hasta ON belge (hasta_id);
 CREATE INDEX IF NOT EXISTS idx_belge_sayfa_belge ON belge_sayfa (belge_id);
 CREATE INDEX IF NOT EXISTS idx_ham_satir_sayfa ON ham_satir (belge_sayfa_id);
 CREATE INDEX IF NOT EXISTS idx_risk_cevabi_belge ON risk_cevabi (belge_id);
+
+-- Mobil rapor kaydı (docs/superpowers: yeni rapor akışı). Hepsi idempotent;
+-- var olan veritabanı yeniden kurulmadan yükselir. Excel kaynaklı satırlar 'excel' kalır.
+ALTER TABLE hasta ADD COLUMN IF NOT EXISTS ad_soyad TEXT;
+
+ALTER TABLE belge ADD COLUMN IF NOT EXISTS kaynak TEXT NOT NULL DEFAULT 'excel'
+    CHECK (kaynak IN ('excel', 'mobil'));
+ALTER TABLE belge ADD COLUMN IF NOT EXISTS kaydeden_kullanici_id INTEGER REFERENCES kullanici(id);
+ALTER TABLE belge ADD COLUMN IF NOT EXISTS kayit_zamani TEXT;
+ALTER TABLE belge ADD COLUMN IF NOT EXISTS onerilen_form_kodu TEXT;
+ALTER TABLE belge ADD COLUMN IF NOT EXISTS tur_belirleme TEXT
+    CHECK (tur_belirleme IS NULL OR tur_belirleme IN ('sistem_onayli', 'doktor_degistirdi'));
+ALTER TABLE belge ADD COLUMN IF NOT EXISTS istek_kimligi TEXT UNIQUE;
+
+-- tur_kaynagi listesine 'mobil_doktor' eklenir: kısıt düşürülüp yeniden kurulur.
+DO $$
+BEGIN
+    ALTER TABLE belge_sayfa DROP CONSTRAINT IF EXISTS belge_sayfa_tur_kaynagi_check;
+    ALTER TABLE belge_sayfa ADD CONSTRAINT belge_sayfa_tur_kaynagi_check
+        CHECK (tur_kaynagi IN ('vision_baslik', 'excel_kod', 'govde_kelime', 'onceki_sayfa',
+                               'belirsiz', 'mobil_doktor'));
+END $$;
+
+ALTER TABLE ziyaret ADD COLUMN IF NOT EXISTS belge_id INTEGER REFERENCES belge(id);
+CREATE INDEX IF NOT EXISTS idx_ziyaret_belge ON ziyaret (belge_id);
+
+INSERT INTO form_turu (kod, ad) VALUES ('DIGER', 'Diğer belge')
+ON CONFLICT (kod) DO NOTHING;

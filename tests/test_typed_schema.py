@@ -16,7 +16,7 @@ TYPE_TABLES = (
 FORBIDDEN = {"ad", "soyad", "ad_soyad", "tc", "tc_kimlik", "telefon", "adres", "eposta"}
 VALID_CODES = {
     "RH.FR.001", "RH.FR.002", "RH.FR.003", "RH.FR.004", "RH.FR.005",
-    "RH.FR.006", "RH.FR.008", "RH.FR.009", "RH.FR.010", "F-TRSM-07",
+    "RH.FR.006", "RH.FR.008", "RH.FR.009", "RH.FR.010", "F-TRSM-07", "DIGER",
 }
 
 
@@ -79,3 +79,61 @@ def test_govde_kelime_kaynagi_kabul_edilir():
             "INSERT INTO belge_sayfa (belge_id, sayfa_no, tur_kaynagi) VALUES (%s, 1, 'govde_kelime')",
             (belge_id,),
         )
+
+
+def _belge_ekle(conn):
+    hasta_id = conn.execute("INSERT INTO hasta (dosya_adi) VALUES ('x') RETURNING id").fetchone()[0]
+    return conn.execute(
+        "INSERT INTO belge (hasta_id, kaynak_dosya_adi) VALUES (%s, 'x') RETURNING id", (hasta_id,)
+    ).fetchone()[0]
+
+
+def test_mobil_sutunlari_var():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        assert {
+            "kaynak", "kaydeden_kullanici_id", "kayit_zamani",
+            "onerilen_form_kodu", "tur_belirleme", "istek_kimligi",
+        } <= table_columns(conn, "belge")
+        assert "ad_soyad" in table_columns(conn, "hasta")
+        assert "belge_id" in table_columns(conn, "ziyaret")
+
+
+def test_diger_form_turu_ve_mobil_tur_kaynagi():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        ad = conn.execute("SELECT ad FROM form_turu WHERE kod = 'DIGER'").fetchone()[0]
+        assert ad == "Diğer belge"
+        belge_id = _belge_ekle(conn)
+        conn.execute(
+            "INSERT INTO belge_sayfa (belge_id, sayfa_no, tur_kaynagi) VALUES (%s, 1, 'mobil_doktor')",
+            (belge_id,),
+        )
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(
+                "INSERT INTO belge_sayfa (belge_id, sayfa_no, tur_kaynagi) VALUES (%s, 2, 'uydurma')",
+                (belge_id,),
+            )
+
+
+def test_sema_iki_kez_uygulanabilir():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        create_schema(conn)
+        belge_id = _belge_ekle(conn)
+        assert conn.execute("SELECT kaynak FROM belge WHERE id = %s", (belge_id,)).fetchone()[0] == "excel"
+
+
+def test_eski_belge_tablosu_yukseltilir():
+    # Yeni sütunlar olmadan kurulmuş bir veritabanı yeniden kurulmadan yükselir.
+    with fresh_connection() as conn:
+        create_schema(conn)
+        for col in ("kaynak", "kaydeden_kullanici_id", "kayit_zamani",
+                    "onerilen_form_kodu", "tur_belirleme", "istek_kimligi"):
+            conn.execute(f"ALTER TABLE belge DROP COLUMN {col}")
+        conn.execute("ALTER TABLE ziyaret DROP COLUMN belge_id")
+        conn.execute("ALTER TABLE hasta DROP COLUMN ad_soyad")
+        belge_id = _belge_ekle(conn)
+        create_schema(conn)
+        assert conn.execute("SELECT kaynak FROM belge WHERE id = %s", (belge_id,)).fetchone()[0] == "excel"
+        assert "ad_soyad" in table_columns(conn, "hasta")
