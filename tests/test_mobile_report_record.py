@@ -189,21 +189,22 @@ def test_eszamanli_tekrar_var_olani_dondurur(db, monkeypatch):
     gercek = report_record._find_existing
     calls = []
 
-    def yarisan(cur, uid, key):
-        calls.append(key)
+    def yarisan(cur, uid, data):
+        calls.append(data["istek_kimligi"])
         if len(calls) == 1:
-            # Arama ile yazma arasında başka bir istek aynı kimlikle belge açar.
+            # Arama ile yazma arasında AYNI istek (aynı hasta ve tür) başka bağlantıda belge açar.
             with closing(get_connection(url)) as other:
                 other.execute(
                     "INSERT INTO belge (hasta_id, form_kodu, kaynak_dosya_adi, kaynak, kaydeden_kullanici_id, istek_kimligi) "
-                    "VALUES (%s, 'DIGER', 'mobil:istek-0001', 'mobil', %s, %s)", (hasta_id, uid, key))
+                    "VALUES (%s, %s, 'mobil:yaris', 'mobil', %s, %s)",
+                    (data["hasta_id"], data["form_kodu"], uid, data["istek_kimligi"]))
                 other.commit()
             return None
-        return gercek(cur, uid, key)
+        return gercek(cur, uid, data)
 
     monkeypatch.setattr(report_record, "_find_existing", yarisan)
     sonuc = save_report(conn, _body(hasta_id), user_id, BUGUN)
-    assert sonuc["tekrar"] is True and sonuc["form_kodu"] == "DIGER"
+    assert sonuc["tekrar"] is True and sonuc["form_kodu"] == _body(hasta_id)["form_kodu"]
     assert _count(conn, "SELECT COUNT(*) FROM belge") == 1
     assert _count(conn, "SELECT COUNT(*) FROM ziyaret") == 0
 
