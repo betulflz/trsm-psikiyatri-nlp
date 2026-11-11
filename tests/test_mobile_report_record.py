@@ -228,6 +228,8 @@ def test_hata_olursa_hicbir_sey_yazilmaz(conn, monkeypatch):
     ({"form_kodu": "RH.FR.999"}, "tur_gecersiz"),
     ({"form_kodu": None}, "tur_gecersiz"),
     ({"onerilen_form_kodu": "XYZ"}, "tur_gecersiz"),
+    ({"form_kodu": []}, "tur_gecersiz"),
+    ({"onerilen_form_kodu": {}}, "tur_gecersiz"),
     ({"hasta_id": 999999}, "hasta_yok"),
     ({"hasta_id": "1"}, "hasta_yok"),
     ({"sayfalar": ["x"] * 21}, "sayfa_gecersiz"),
@@ -255,3 +257,12 @@ def test_rapor_tarihi_yoksa_bugun(conn):
     user_id, hasta_id = _user(conn), _patient(conn)
     sonuc = save_report(conn, _body(hasta_id, rapor_tarihi=None, form_kodu="DIGER"), user_id, BUGUN)
     assert _count(conn, "SELECT tarih FROM belge WHERE id = %s", sonuc["belge_id"]) == "2026-11-11"
+
+
+@pytest.mark.parametrize("form_kodu", ["RH.FR.005", "RH.FR.001"])
+def test_yalniz_tarihli_sayfa_cokertmez(conn, form_kodu):
+    # Yalnız tarih satırından oluşan sayfa satırsız kalmamalı (eskiden 500 hatası).
+    user_id, hasta_id = _user(conn), _patient(conn)
+    sonuc = save_report(conn, _body(hasta_id, form_kodu=form_kodu, sayfalar=["12.03.2024"]), user_id, BUGUN)
+    assert sonuc["tablolar"]["belge_sayfa"] == 1
+    assert sonuc["tablolar"]["ham_satir"] >= 1

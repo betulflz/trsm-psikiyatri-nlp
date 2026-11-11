@@ -79,7 +79,9 @@ def _validate(conn, body, today):
         raise RecordError("onay_gerekli", "Metinde kimlik bilgisi kalmadığını onaylayın.")
     form_code = body.get("form_kodu")
     suggested = body.get("onerilen_form_kodu")
-    if form_code not in FORM_KODLARI or (suggested is not None and suggested not in FORM_KODLARI):
+    # Önce tür kontrolü: liste/sözlük gibi değerler kümede aranınca TypeError verirdi.
+    if (not isinstance(form_code, str) or form_code not in FORM_KODLARI
+            or (suggested is not None and (not isinstance(suggested, str) or suggested not in FORM_KODLARI))):
         raise RecordError("tur_gecersiz", "Form türü geçersiz.")
     pages = validate_pages(body.get("sayfalar"))
     raw_date = body.get("rapor_tarihi") or today.isoformat()
@@ -143,6 +145,9 @@ def _summary(cur, belge_id, removed, repeated):
 
 def _rows_for_page(text, form_code, report_date, report):
     rows = page_rows(text, form_code, report_date)
+    if not rows:
+        # Örn. yalnız tarih satırı olan klinik sayfa: metin kaybolmasın, tek satır olarak yazılır.
+        rows = [{"sol": text.strip(), "sag": None, "tarih": None}]
     current = report_date
     for row in rows:
         row["sol_mask"], row["sag_mask"] = _mask_pair(row["sol"], row["sag"], report)
@@ -235,12 +240,13 @@ def save_report(conn, body, user_id, today):
         if exc.diag.constraint_name != _UNIQUE_ISTEK:
             raise
         # Eşzamanlı aynı istek aramayı geçti; kazanan belgenin özeti döner.
-        existing = _find_existing(cur, user_id, data["istek_kimligi"])
-        if existing is None:
-            raise
-        summary = _summary(cur, existing, {}, True)
-        conn.rollback()
-        return summary
+        try:
+            existing = _find_existing(cur, user_id, data["istek_kimligi"])
+            if existing is None:
+                raise
+            return _summary(cur, existing, {}, True)
+        finally:
+            conn.rollback()  # bu dalda hata olsa da işlem açık kalmaz
     except Exception:
         conn.rollback()
         raise
