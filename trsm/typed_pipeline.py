@@ -8,7 +8,7 @@ from .data_loading import load_raw_excel
 from .db import SCHEMA_TABLES, create_schema, drop_schema, get_connection, table_exists
 from .drug_dictionary import load_drug_dictionary, load_drug_dictionary_into_db
 from .drug_matching import build_surface_form_index
-from .legacy_copy import copy_non_excel_data
+from .legacy_copy import copy_mobile_reports, copy_non_excel_data
 from .manual_demographic_import import import_manual_demographics
 from .medication_pipeline import run_medication_extraction
 from .page_types import load_header_codes
@@ -134,6 +134,8 @@ def run_typed_pipeline(
         # kopyalanır ki çıkarım onları ikinci kez işlemesin.
         if legacy is not None:
             report.update(copy_non_excel_data(legacy, conn))
+            # Mobil raporlar kendi ziyaret/ilaç/semptom satırlarını yazar; çıkarımdan SONRA gelir.
+            report.update(copy_mobile_reports(legacy, conn))
 
         report["ilac_kullanimi"] = conn.execute("SELECT COUNT(*) FROM ilac_kullanimi").fetchone()[0]
         report["semptom_kaydi"] = conn.execute("SELECT COUNT(*) FROM semptom_kaydi").fetchone()[0]

@@ -65,6 +65,12 @@ Kurulum ~40 dk sürer. Bittikten sonra `.env` içindeki `DATABASE_URL` `trsm_v2`
 ve `scripts/build_symptom_index.py` ile `scripts/build_treatment_transition_statistics.py`
 yeniden çalıştırılmalıdır. Sayfa türü doğruluğu `scripts/export_page_type_check.py` ile örneklenir.
 
+**Yeniden kurulum (mobil kayıtlar varken):** Kurulumu çalışan veritabanının üzerine değil, **yeni bir
+veritabanına** yapın (örn. `trsm_v3`) ve `--legacy-database-url` olarak şu anki `DATABASE_URL`'i verin.
+Kullanıcı hesapları ve mobilden kaydedilen hastalar/raporlar oradan taşınır; raporların tür tabloları
+güncel ayrıştırıcılarla yeniden üretilir. Sonra `.env`'i yeni veritabanına çevirin. Çalışan veritabanının
+üzerine `--overwrite` ile kurarsanız mobil kayıtlar kaybolur (legacy verilmeden kurulum zaten reddedilir).
+
 Testler gerçek veriye dokunmaz: her test `trsm_test` veritabanında kendine ait
 boş bir şemada çalışır. Testlerden önce PostgreSQL'in çalışıyor olması gerekir.
 

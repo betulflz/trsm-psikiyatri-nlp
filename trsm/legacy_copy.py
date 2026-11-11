@@ -67,3 +67,73 @@ def copy_non_excel_data(src_conn, dst_conn):
                     report[key] += 1
     dst_conn.commit()
     return report
+
+
+def _has_mobile_belge_column(conn):
+    from trsm.db import table_columns, table_exists
+
+    return table_exists(conn, "belge") and "kaynak" in table_columns(conn, "belge")
+
+
+def _target_patient(src_conn, dst_conn, old_patient_id, report):
+    """Mobil hastayı (`mobil:` etiketli) kopyalar; arşiv hastasını hedefte aynı `dosya_adi` ile bulur."""
+    columns = _columns(src_conn, "hasta")
+    values = src_conn.execute(
+        f"SELECT {', '.join(columns)} FROM hasta WHERE id = %s", (old_patient_id,)
+    ).fetchone()
+    label = values[columns.index("dosya_adi")]
+    found = dst_conn.execute("SELECT id FROM hasta WHERE dosya_adi = %s", (label,)).fetchone()
+    if found:
+        return found[0]
+    if not label.startswith("mobil:"):
+        return None  # arşiv hastası yeni kurulumda yok
+    report["mobil_hasta"] += 1
+    return _copy_row(dst_conn, "hasta", columns, values)
+
+
+def copy_mobile_reports(src_conn, dst_conn):
+    """Kaynaktaki mobil raporları hedefte güncel ayrıştırıcılarla YENİDEN üretir.
+
+    Metin kaynakta zaten kimliksizleştirilmiştir (`ham_satir`); tür tabloları, ziyaret, ilaç ve
+    semptom satırları `_write_report` ile yeniden yazılır. Kaynakta `belge.kaynak` yoksa (eski
+    `trsm`) hiçbir şey yapılmaz. İkinci kez çalıştırmak çoğaltmaz (kullanıcı + istek kimliği).
+    Kullanıcılar önce `copy_non_excel_data` ile taşınmış olmalıdır.
+    """
+    from trsm.drug_matching import build_surface_form_index_from_db
+    from trsm.mobile_api.queries import document_detail
+    from trsm.mobile_api.report_record import _write_report
+
+    report = {"mobil_hasta": 0, "mobil_belge": 0, "mobil_belge_hastasiz": 0}
+    if not _has_mobile_belge_column(src_conn):
+        return report
+    rows = src_conn.execute(
+        """SELECT b.id, b.hasta_id, b.form_kodu, b.onerilen_form_kodu, b.tarih, b.istek_kimligi,
+                  b.kayit_zamani, k.kullanici_adi
+           FROM belge b JOIN kullanici k ON k.id = b.kaydeden_kullanici_id
+           WHERE b.kaynak = 'mobil' ORDER BY b.id"""
+    ).fetchall()
+    if not rows:
+        return report
+    surface_forms = build_surface_form_index_from_db(dst_conn)
+    cur = dst_conn.cursor()
+    for belge_id, old_patient, form_code, suggested, tarih, key, saved_at, user_name in rows:
+        user = dst_conn.execute("SELECT id FROM kullanici WHERE kullanici_adi = %s", (user_name,)).fetchone()
+        if user is None:
+            raise ValueError("Mobil raporun kaydedeni hedefte yok; önce kullanıcılar taşınmalı.")
+        if dst_conn.execute(
+            "SELECT 1 FROM belge WHERE kaydeden_kullanici_id = %s AND istek_kimligi = %s", (user[0], key)
+        ).fetchone():
+            continue
+        hasta_id = _target_patient(src_conn, dst_conn, old_patient, report)
+        if hasta_id is None:
+            report["mobil_belge_hastasiz"] += 1
+            continue
+        pages = [page["metin"] for page in document_detail(src_conn, belge_id)["sayfalar"]]
+        _write_report(
+            cur, hasta_id=hasta_id, form_kodu=form_code, onerilen_form_kodu=suggested,
+            rapor_tarihi=tarih, sayfalar=pages, kaydeden_kullanici_id=user[0], istek_kimligi=key,
+            kayit_zamani=saved_at, surface_forms=surface_forms,
+        )
+        report["mobil_belge"] += 1
+    dst_conn.commit()
+    return report

@@ -227,3 +227,43 @@ def test_ayni_sema_farkli_search_path_reddedilir(inputs):
     with pytest.raises(ValueError):
         run(inputs, url, legacy_database_url=extended, overwrite=True)
     assert get_connection(url).execute("SELECT COUNT(*) FROM hasta").fetchone()[0] == 1
+
+
+def test_legacy_yoksa_mobil_kayitli_hedef_silinmez(inputs):
+    # Mobil belge kullanıcı gerektirir (CHECK + FK); mevcut kullanıcı koruması bu hedefi de korur.
+    url = fresh_database_url()
+    with get_connection(url) as conn:
+        create_schema(conn)
+        _user(conn, "doktor")
+        user_id = conn.execute("SELECT id FROM kullanici").fetchone()[0]
+        hasta_id = conn.execute("INSERT INTO hasta (dosya_adi) VALUES ('mobil:abc') RETURNING id").fetchone()[0]
+        conn.execute(
+            """INSERT INTO belge (hasta_id, form_kodu, kaynak_dosya_adi, kaynak, kaydeden_kullanici_id, istek_kimligi)
+               VALUES (%s, 'DIGER', 'mobil:istek-1', 'mobil', %s, 'istek-0001')""", (hasta_id, user_id))
+        conn.commit()
+    with pytest.raises(ValueError):
+        run(inputs, url, overwrite=True)
+    with get_connection(url) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM belge WHERE kaynak = 'mobil'").fetchone()[0] == 1
+
+
+def test_mobil_rapor_yeniden_kurulumda_tasinir(inputs):
+    from datetime import date
+
+    from trsm.mobile_api.patients import create_patient
+    from trsm.mobile_api.report_record import save_report
+
+    legacy_url = fresh_database_url()
+    with get_connection(legacy_url) as conn:
+        create_schema(conn)
+        _user(conn, "doktor")
+        conn.commit()
+        user_id = conn.execute("SELECT id FROM kullanici").fetchone()[0]
+        hasta = create_patient(conn, {"ad_soyad": "Deniz Örnekoğlu", "dogum_tarihi": "1984-03-05",
+                                      "cinsiyet": "Kadın"}, date(2026, 11, 11))
+        save_report(conn, {"istek_kimligi": "istek-0001-abcd", "hasta_id": hasta["id"], "form_kodu": "RH.FR.005",
+                           "onerilen_form_kodu": "RH.FR.005", "sayfalar": ["12.03.2024 Sertralin 50 mg başlandı"],
+                           "kimlik_onayi": True}, user_id, date(2026, 11, 11))
+    report = run(inputs, fresh_database_url(), legacy_database_url=legacy_url)
+    assert report["mobil_belge"] == 1
+    assert report["mobil_hasta"] == 1
