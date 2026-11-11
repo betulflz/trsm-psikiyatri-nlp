@@ -3,6 +3,7 @@ import { Alert, Pressable, View } from 'react-native';
 import type { ApiClient } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { useHastalar } from '@/api/hooks';
+import type { HastaDetayi } from '@/api/types';
 import { matchesQuery } from '@/lib/turkishSearch';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
@@ -42,10 +43,12 @@ export function HastaSecAdimi({ client, onSelect }: Props) {
       onSelect({ id: hasta.id, ad: hasta.ad });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        const mevcutId = error.hastaId;
-        Alert.alert('Bu hasta zaten kayıtlı', 'Aynı ad ve doğum tarihiyle bir hasta var.', [
+        // Arşiv hastası yalnız adla eşleşebilir: seçmeden önce kayıtlı hastanın kendi bilgisini göster.
+        const mevcut = error.hastaId != null ? await client.get<HastaDetayi>(`/api/m/hastalar/${error.hastaId}`).catch(() => null) : null;
+        const ozet = mevcut ? [mevcut.ad, mevcut.cinsiyet, mevcut.yas != null ? `${mevcut.yas} yaş` : null].filter(Boolean).join(' · ') : null;
+        Alert.alert('Bu hasta zaten kayıtlı olabilir', ozet ? `Kayıtlı hasta: ${ozet}\nAynı kişi mi?` : 'Aynı ad (ve doğum tarihi) ile bir hasta var.', [
           { text: 'Vazgeç', style: 'cancel' },
-          ...(mevcutId != null ? [{ text: 'Onu seç', onPress: () => onSelect({ id: mevcutId, ad: form.adSoyad.trim() }) }] : []),
+          ...(mevcut ? [{ text: 'Onu seç', onPress: () => onSelect({ id: mevcut.id, ad: mevcut.ad }) }] : []),
           { text: 'Yine de yeni ekle', onPress: () => { void create(true); } },
         ]);
       } else {
