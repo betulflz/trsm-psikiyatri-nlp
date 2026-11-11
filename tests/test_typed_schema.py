@@ -137,3 +137,60 @@ def test_eski_belge_tablosu_yukseltilir():
         create_schema(conn)
         assert conn.execute("SELECT kaynak FROM belge WHERE id = %s", (belge_id,)).fetchone()[0] == "excel"
         assert "ad_soyad" in table_columns(conn, "hasta")
+
+
+def _mobil_belge(conn, kullanici_id, istek):
+    hasta_id = conn.execute("INSERT INTO hasta (dosya_adi) VALUES (%s) RETURNING id", (f"h{istek}{kullanici_id}",)).fetchone()[0]
+    conn.execute(
+        "INSERT INTO belge (hasta_id, kaynak_dosya_adi, kaydeden_kullanici_id, istek_kimligi) VALUES (%s, 'x', %s, %s)",
+        (hasta_id, kullanici_id, istek),
+    )
+
+
+def _iki_kullanici(conn):
+    return [
+        conn.execute(
+            "INSERT INTO kullanici (kullanici_adi, ad_soyad, rol, sifre_hash, olusturma_zamani) "
+            "VALUES (%s, 'x', 'doktor', 'x', 'x') RETURNING id", (ad,)
+        ).fetchone()[0]
+        for ad in ("u1", "u2")
+    ]
+
+
+def test_istek_kimligi_kullaniciya_gore_benzersiz():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        a, b = _iki_kullanici(conn)
+        _mobil_belge(conn, a, "k1")
+        _mobil_belge(conn, b, "k1")  # başka kullanıcı: serbest
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            _mobil_belge(conn, a, "k1")
+
+
+def test_form_kodu_form_turune_bagli():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        hasta_id = conn.execute("INSERT INTO hasta (dosya_adi) VALUES ('x') RETURNING id").fetchone()[0]
+        for sutun, deger in (("form_kodu", "RH.FR.999"), ("onerilen_form_kodu", "X")):
+            with pytest.raises(psycopg.errors.ForeignKeyViolation):
+                with conn.transaction():
+                    conn.execute(
+                        f"INSERT INTO belge (hasta_id, kaynak_dosya_adi, {sutun}) VALUES (%s, 'x', %s)",
+                        (hasta_id, deger),
+                    )
+        conn.execute("INSERT INTO belge (hasta_id, kaynak_dosya_adi, form_kodu, onerilen_form_kodu) VALUES (%s, 'x', 'DIGER', 'RH.FR.001')", (hasta_id,))
+
+
+def test_eski_tekli_unique_bilesige_yukseltilir():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        conn.execute("ALTER TABLE belge ADD CONSTRAINT eski_tekli UNIQUE (istek_kimligi)")
+        create_schema(conn)
+        create_schema(conn)
+        sayi = conn.execute(
+            "SELECT count(*) FROM pg_constraint WHERE conrelid = 'belge'::regclass AND contype = 'u'"
+        ).fetchone()[0]
+        assert sayi == 1
+        a, b = _iki_kullanici(conn)
+        _mobil_belge(conn, a, "k1")
+        _mobil_belge(conn, b, "k1")

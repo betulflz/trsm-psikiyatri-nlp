@@ -209,7 +209,7 @@ ALTER TABLE belge ADD COLUMN IF NOT EXISTS kayit_zamani TEXT;
 ALTER TABLE belge ADD COLUMN IF NOT EXISTS onerilen_form_kodu TEXT;
 ALTER TABLE belge ADD COLUMN IF NOT EXISTS tur_belirleme TEXT
     CHECK (tur_belirleme IS NULL OR tur_belirleme IN ('sistem_onayli', 'doktor_degistirdi'));
-ALTER TABLE belge ADD COLUMN IF NOT EXISTS istek_kimligi TEXT UNIQUE;
+ALTER TABLE belge ADD COLUMN IF NOT EXISTS istek_kimligi TEXT;
 
 -- tur_kaynagi listesine 'mobil_doktor' eklenir: kısıt düşürülüp yeniden kurulur.
 DO $$
@@ -225,3 +225,31 @@ CREATE INDEX IF NOT EXISTS idx_ziyaret_belge ON ziyaret (belge_id);
 
 INSERT INTO form_turu (kod, ad) VALUES ('DIGER', 'Diğer belge')
 ON CONFLICT (kod) DO NOTHING;
+
+-- İstek kimliği kullanıcıya göre benzersiz (genel tekil anahtar başka kullanıcının kaydını sızdırırdı).
+-- Eski, tek sütunlu UNIQUE kısıtı varsa adı aranarak düşürülür; bileşik kısıt yoksa eklenir.
+DO $$
+DECLARE
+    eski RECORD;
+BEGIN
+    FOR eski IN
+        SELECT c.conname FROM pg_constraint c
+        WHERE c.conrelid = 'belge'::regclass AND c.contype = 'u'
+          AND c.conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                WHERE attrelid = 'belge'::regclass AND attname = 'istek_kimligi')]
+    LOOP
+        EXECUTE format('ALTER TABLE belge DROP CONSTRAINT %I', eski.conname);
+    END LOOP;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'belge'::regclass AND conname = 'belge_kullanici_istek_key') THEN
+        ALTER TABLE belge ADD CONSTRAINT belge_kullanici_istek_key
+            UNIQUE (kaydeden_kullanici_id, istek_kimligi);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'belge'::regclass AND conname = 'belge_form_kodu_fkey') THEN
+        ALTER TABLE belge ADD CONSTRAINT belge_form_kodu_fkey
+            FOREIGN KEY (form_kodu) REFERENCES form_turu(kod);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'belge'::regclass AND conname = 'belge_onerilen_form_kodu_fkey') THEN
+        ALTER TABLE belge ADD CONSTRAINT belge_onerilen_form_kodu_fkey
+            FOREIGN KEY (onerilen_form_kodu) REFERENCES form_turu(kod);
+    END IF;
+END $$;
