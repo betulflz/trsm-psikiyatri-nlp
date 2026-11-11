@@ -103,3 +103,16 @@ it('describeError kullanıcı dostu başlık verir', () => {
   expect(describeError(new ApiError('yasak', 403, 'Bu alan rolünüze kapalı.')).message).toBe('Bu alan rolünüze kapalı.');
   expect(describeError(new Error('?')).title).toBe('Beklenmeyen hata');
 });
+
+it.each([
+  [41, 41],
+  ['../ozet', undefined],
+  [-3, undefined],
+  [1.5, undefined],
+])('409 gövdesindeki hasta_id yalnız pozitif tam sayıysa alınır (%p)', async (raw, expected) => {
+  const fetchImpl: AnyMock = jest.fn(() => jsonResponse(409, { hata: 'var', kod: 'hasta_var', hasta_id: raw }));
+  const { client } = makeClient(fetchImpl);
+  const error = await client.post('/api/m/hastalar', {}).catch((e) => e);
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error.hastaId).toBe(expected);
+});

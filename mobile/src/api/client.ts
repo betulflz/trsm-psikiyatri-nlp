@@ -52,8 +52,9 @@ export function createApiClient({
       payload = null;
     }
     if (response.ok) return payload as T;
-    const data = (payload ?? {}) as { hata?: string; kod?: string; hasta_id?: number };
-    const error = new ApiError(kindForStatus(response.status), response.status, data.hata ?? '', data.kod, data.hasta_id);
+    const data = (payload ?? {}) as { hata?: string; kod?: string; hasta_id?: unknown };
+    const hastaId = typeof data.hasta_id === 'number' && Number.isSafeInteger(data.hasta_id) && data.hasta_id > 0 ? data.hasta_id : undefined;
+    const error = new ApiError(kindForStatus(response.status), response.status, data.hata ?? '', data.kod, hastaId);
     if (error.kind === 'yetkisiz' && path !== LOGIN_PATH) onUnauthorized();
     throw error;
   }
