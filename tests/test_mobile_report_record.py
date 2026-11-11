@@ -266,3 +266,18 @@ def test_yalniz_tarihli_sayfa_cokertmez(conn, form_kodu):
     sonuc = save_report(conn, _body(hasta_id, form_kodu=form_kodu, sayfalar=["12.03.2024"]), user_id, BUGUN)
     assert sonuc["tablolar"]["belge_sayfa"] == 1
     assert sonuc["tablolar"]["ham_satir"] >= 1
+
+
+def test_ayni_kimlik_baska_hasta_icin_reddedilir(conn):
+    # Aynı istek kimliği farklı hasta/türle gelirse başka belgenin özeti dönmemeli, rapor sessizce kaybolmamalı.
+    user_id = _user(conn)
+    ilk_hasta, ikinci_hasta = _patient(conn), _patient(conn, ad="Mehmet Deneme")
+    ilk = save_report(conn, _body(ilk_hasta), user_id, BUGUN)
+    with pytest.raises(RecordError) as hata:
+        save_report(conn, _body(ikinci_hasta), user_id, BUGUN)
+    assert hata.value.code == "istek_cakismasi"
+    with pytest.raises(RecordError) as hata:
+        save_report(conn, _body(ilk_hasta, form_kodu="DIGER"), user_id, BUGUN)
+    assert hata.value.code == "istek_cakismasi"
+    assert _count(conn, "SELECT COUNT(*) FROM belge") == 1
+    assert save_report(conn, _body(ilk_hasta), user_id, BUGUN)["belge_id"] == ilk["belge_id"]

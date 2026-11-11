@@ -103,12 +103,22 @@ def _validate(conn, body, today):
     }
 
 
-def _find_existing(cur, user_id, key):
-    """Yalnız bu kullanıcının aynı kimlikli belgesi; başka kullanıcının aynı kimliği yeni istektir."""
+def _find_existing(cur, user_id, data):
+    """Yalnız bu kullanıcının aynı kimlikli belgesi; başka kullanıcının aynı kimliği yeni istektir.
+
+    Aynı kimlik farklı hasta ya da türle gelirse bu bir tekrar değildir: başka belgenin özeti
+    döndürülmez ve yeni rapor sessizce kaybolmaz, `istek_cakismasi` hatası verilir.
+    """
     row = cur.execute(
-        "SELECT id FROM belge WHERE kaydeden_kullanici_id = %s AND istek_kimligi = %s", (user_id, key)
+        "SELECT id, hasta_id, form_kodu FROM belge WHERE kaydeden_kullanici_id = %s AND istek_kimligi = %s",
+        (user_id, data["istek_kimligi"]),
     ).fetchone()
-    return row[0] if row else None
+    if row is None:
+        return None
+    belge_id, hasta_id, form_code = row
+    if hasta_id != data["hasta_id"] or form_code != data["form_kodu"]:
+        raise RecordError("istek_cakismasi", "Bu istek kimliği başka bir rapor için kullanılmış; yeni bir kimlikle tekrar deneyin.")
+    return belge_id
 
 
 def _summary(cur, belge_id, removed, repeated):
@@ -218,7 +228,7 @@ def save_report(conn, body, user_id, today):
         conn.rollback()  # hasta aramasının açtığı işlem açık kalmasın
         raise
     try:
-        existing = _find_existing(cur, user_id, data["istek_kimligi"])
+        existing = _find_existing(cur, user_id, data)
         if existing is not None:
             summary = _summary(cur, existing, {}, True)
             conn.rollback()
@@ -241,7 +251,7 @@ def save_report(conn, body, user_id, today):
             raise
         # Eşzamanlı aynı istek aramayı geçti; kazanan belgenin özeti döner.
         try:
-            existing = _find_existing(cur, user_id, data["istek_kimligi"])
+            existing = _find_existing(cur, user_id, data)
             if existing is None:
                 raise
             return _summary(cur, existing, {}, True)
