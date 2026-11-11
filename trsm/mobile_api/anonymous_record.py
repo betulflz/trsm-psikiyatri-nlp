@@ -11,6 +11,7 @@ from datetime import date
 
 from trsm.deidentification import deidentify
 from trsm.drug_matching import build_surface_form_index_from_db
+from trsm.mobile_api.errors import RecordError  # noqa: F401  (blueprint buradan içe aktarıyor)
 from trsm.medication_pipeline import extract_medications_from_text
 from trsm.symptom_extraction import is_probable_symptom, split_into_phrases
 
@@ -19,12 +20,6 @@ CINSIYETLER = {"K": "Kadın", "E": "Erkek"}
 MIN_YAS, MAX_YAS = 15, 100
 MAX_SAYFA, MAX_KARAKTER, MAX_TOPLAM = 20, 20_000, 100_000
 MAX_ISTEK_BAYT = 512 * 1024
-
-
-class RecordError(ValueError):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
 
 
 def validate(body, today):
