@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
-import type { HastaDetayi, HastaOzeti, Kullanici, NotSayfasi, Ozet, SistemDurumu } from './types';
+import type { BelgeDetayi, BelgeOzeti, HastaDetayi, HastaOzeti, Kullanici, NotSayfasi, Ozet, SistemDurumu } from './types';
 
 function useUserKey() {
   const { user } = useAuth();
@@ -41,6 +41,26 @@ export function useNotlar(id: number) {
     queryFn: ({ pageParam }) =>
       client.get<NotSayfasi>(`/api/m/hastalar/${id}/notlar?limit=20${pageParam ? `&once=${pageParam}` : ''}`),
     getNextPageParam: (last) => last.sonraki,
+    enabled: Number.isFinite(id),
+  });
+}
+
+export function useBelgeler(hastaId: number) {
+  const { client } = useAuth();
+  const uid = useUserKey();
+  return useQuery({
+    queryKey: ['belgeler', uid, hastaId],
+    queryFn: async () => (await client.get<{ belgeler: BelgeOzeti[] }>(`/api/m/hastalar/${hastaId}/belgeler`)).belgeler,
+    enabled: Number.isFinite(hastaId),
+  });
+}
+
+export function useBelge(id: number) {
+  const { client } = useAuth();
+  const uid = useUserKey();
+  return useQuery({
+    queryKey: ['belge', uid, id],
+    queryFn: () => client.get<BelgeDetayi>(`/api/m/belgeler/${id}`),
     enabled: Number.isFinite(id),
   });
 }

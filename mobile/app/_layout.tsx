@@ -47,6 +47,7 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Protected guard={signedIn && canViewPatients(user!.rol)}>
           <Stack.Screen name="dosya/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="belge/[id]" options={{ animation: 'slide_from_right' }} />
         </Stack.Protected>
       </Stack>
     </>
