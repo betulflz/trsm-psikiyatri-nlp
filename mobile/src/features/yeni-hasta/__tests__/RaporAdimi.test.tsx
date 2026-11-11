@@ -31,7 +31,7 @@ jest.mock('@/ui', () => {
 
 const props = () => ({
   pages: [] as string[], onChange: jest.fn(), onBack: jest.fn(), onSave: jest.fn(), saving: false, reading: false, ocr: {},
-  onRead: jest.fn(async () => {}), onCrop: jest.fn(), onEditText: jest.fn(), onSubmit: jest.fn(), submitting: false, submitBlocker: null as string | null,
+  onRead: jest.fn(async () => {}), onCrop: jest.fn(), onEditText: jest.fn(), onNext: jest.fn(), nextLoading: false,
 });
 const done = { 'file:///r.jpg': { status: 'done' as const, result: { metin: 'Ad Soyad: [GİZLİ]\nSertralin 50 mg', motor: 'q', temizlenen: { ad: 1, tc: 1 } } } };
 
@@ -57,12 +57,12 @@ it('hata görünür ve aynı sayfa yeniden okunabilir', () => {
   expect(p.onRead).toHaveBeenCalledWith(['file:///rapor.jpg']);
 });
 
-it('OCR sürerken taslak kaydedilemez ve anonim kayıt görünmez', () => {
+it('OCR sürerken taslak kaydedilemez ve Devam görünmez', () => {
   const p = props();
   const screen = render(<RaporAdimi {...p} reading pages={['file:///rapor.jpg']} />);
   fireEvent.press(screen.getByText('Taslağı cihaza kaydet'));
   expect(p.onSave).not.toHaveBeenCalled();
-  expect(screen.queryByText('Anonim kaydı sunucuya gönder')).toBeNull();
+  expect(screen.queryByText('Devam: tür ve onay')).toBeNull();
 });
 
 it('okunan metin düzenlenebilir ve silinenler özeti görünür', () => {
@@ -73,21 +73,19 @@ it('okunan metin düzenlenebilir ve silinenler özeti görünür', () => {
   expect(p.onEditText).toHaveBeenCalledWith('file:///r.jpg', 'Sertralin 50 mg');
 });
 
-it('anonim kayıt yalnızca kimlik onayından sonra gönderilir', () => {
+it('Devam yalnız tüm sayfalar okununca görünür', () => {
   const p = props();
-  const screen = render(<RaporAdimi {...p} pages={['file:///r.jpg']} ocr={done} />);
-  fireEvent.press(screen.getByText('Anonim kaydı sunucuya gönder'));
-  expect(p.onSubmit).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole('checkbox'));
-  fireEvent.press(screen.getByText('Anonim kaydı sunucuya gönder'));
-  expect(p.onSubmit).toHaveBeenCalled();
+  const pages = ['file:///r.jpg', 'file:///s.jpg'];
+  const screen = render(<RaporAdimi {...p} pages={pages} ocr={{ ...done, 'file:///s.jpg': { status: 'loading' as const } }} />);
+  expect(screen.queryByText('Devam: tür ve onay')).toBeNull();
+  screen.rerender(<RaporAdimi {...p} pages={pages} ocr={{ ...done, 'file:///s.jpg': done['file:///r.jpg'] }} />);
+  fireEvent.press(screen.getByText('Devam: tür ve onay'));
+  expect(p.onNext).toHaveBeenCalled();
 });
 
-it('eksik bilgi varsa onaylansa da gönderilemez', () => {
+it('boş okunan sayfa varken Devam görünmez', () => {
   const p = props();
-  const screen = render(<RaporAdimi {...p} pages={['file:///r.jpg']} ocr={done} submitBlocker="Doğum tarihi gerekli" />);
-  expect(screen.getByText('Doğum tarihi gerekli')).toBeTruthy();
-  fireEvent.press(screen.getByRole('checkbox'));
-  fireEvent.press(screen.getByText('Anonim kaydı sunucuya gönder'));
-  expect(p.onSubmit).not.toHaveBeenCalled();
+  const empty = { status: 'done' as const, result: { metin: '  ', motor: 'q', temizlenen: {} } };
+  const screen = render(<RaporAdimi {...p} pages={['file:///r.jpg', 'file:///e.jpg']} ocr={{ ...done, 'file:///e.jpg': empty }} />);
+  expect(screen.queryByText('Devam: tür ve onay')).toBeNull();
 });

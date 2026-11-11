@@ -1,0 +1,114 @@
+import { useRef, useState } from 'react';
+import { Alert, Pressable, TextInput, View } from 'react-native';
+import type { ApiClient } from '@/api/client';
+import type { RaporSonucu, TurOnerisi } from '@/api/types';
+import { useTheme } from '@/theme/ThemeProvider';
+import { fontFamily, radius } from '@/theme/tokens';
+import { Button, Text } from '@/ui';
+import { DateField } from './DateField';
+import { buildReportBody, formAdi, FORM_TURLERI, KAYNAK_ACIKLAMASI, newRequestId, turBasligi } from './rapor';
+
+type Props = {
+  client: ApiClient;
+  hastaId: number;
+  hastaAd: string;
+  oneri: TurOnerisi;
+  sayfalar: string[];
+  onEditText: (index: number, metin: string) => void;
+  onSaved: (result: RaporSonucu) => void;
+  onBack: () => void;
+};
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function TurAdimi({ client, hastaId, hastaAd, oneri, sayfalar, onEditText, onSaved, onBack }: Props) {
+  const { colors } = useTheme();
+  const [formKodu, setFormKodu] = useState(oneri.form_kodu);
+  const [choosing, setChoosing] = useState(false);
+  const [raporTarihi, setRaporTarihi] = useState(todayIso());
+  const [consent, setConsent] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // Aynı rapor yeniden gönderilirse sunucu ikinci belge açmaz (istek kimliği değişmez).
+  const istekKimligi = useRef(newRequestId());
+  const baslik = turBasligi(formKodu, formAdi(formKodu));
+
+  async function save() {
+    if (!consent || saving) return;
+    setSaving(true);
+    try {
+      const result = await client.post<RaporSonucu>('/api/m/raporlar', buildReportBody({
+        hastaId, formKodu, onerilen: oneri.form_kodu, raporTarihi, sayfalar, istekKimligi: istekKimligi.current,
+      }));
+      onSaved(result);
+    } catch (error) {
+      Alert.alert('Kaydedilemedi', error instanceof Error && error.message ? error.message : 'Rapor sunucuya yazılamadı.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={{ gap: 4, padding: 12, borderRadius: radius.input, borderWidth: 1, borderColor: colors.primary }}>
+        <Text variant="body" weight={700}>{baslik}</Text>
+        <Text variant="label" color="inkMuted">
+          {formKodu === oneri.form_kodu ? KAYNAK_ACIKLAMASI[oneri.kaynak] : 'tür doktor tarafından seçildi'}
+        </Text>
+        <Text variant="label" color="inkMuted">{`${hastaAd} · ${sayfalar.length} sayfa`}</Text>
+      </View>
+
+      <Button title="Türü değiştir" variant="ghost" onPress={() => setChoosing((c) => !c)} disabled={saving} />
+      {choosing && (
+        <View style={{ gap: 6 }}>
+          {FORM_TURLERI.map((tur) => (
+            <Pressable
+              key={tur.kod}
+              accessibilityRole="button"
+              onPress={() => { setFormKodu(tur.kod); setChoosing(false); setConsent(false); }}
+              style={{ padding: 10, borderRadius: radius.input, borderWidth: 1, borderColor: tur.kod === formKodu ? colors.primary : colors.line }}
+            >
+              <Text variant="bodySmall">{turBasligi(tur.kod, tur.ad)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      {sayfalar.map((metin, index) => (
+        <View key={index} style={{ gap: 6 }}>
+          <Text variant="label">{`Sayfa ${index + 1}`}</Text>
+          <TextInput
+            accessibilityLabel={`Sayfa ${index + 1} son metin`}
+            multiline
+            value={metin}
+            editable={!saving}
+            onChangeText={(text) => { setConsent(false); onEditText(index, text); }}
+            style={{
+              minHeight: 100, textAlignVertical: 'top', backgroundColor: colors.surface, borderRadius: radius.input,
+              borderWidth: 1, borderColor: colors.line, padding: 12, fontFamily: fontFamily.mono, fontSize: 13, color: colors.ink,
+            }}
+          />
+        </View>
+      ))}
+
+      <DateField label="Rapor tarihi" value={raporTarihi} onChange={setRaporTarihi} />
+
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: consent }}
+        onPress={() => setConsent((c) => !c)}
+        style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}
+      >
+        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.primary, backgroundColor: consent ? colors.primary : 'transparent' }} />
+        <Text variant="bodySmall" style={{ flex: 1 }}>
+          Metni ve türü kontrol ettim; metinde ad, TC, adres, telefon veya dosya numarası kalmadı.
+        </Text>
+      </Pressable>
+      <Button title="Raporu kaydet" onPress={save} loading={saving} disabled={!consent || saving} />
+      <Text variant="label" color="inkMuted">Hastanın adı yalnızca hasta kaydında durur; rapor metninden sunucuda yeniden temizlenir.</Text>
+      <Button title="Geri: sayfalar" variant="ghost" disabled={saving} onPress={onBack} />
+    </View>
+  );
+}

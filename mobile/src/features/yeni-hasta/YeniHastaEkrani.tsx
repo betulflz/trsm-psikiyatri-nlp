@@ -1,32 +1,39 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useAuth } from '@/auth/AuthProvider';
+import type { RaporSonucu, TurOnerisi } from '@/api/types';
 import { maskTcKimlik } from '@/lib/tcKimlik';
 import { prefs, type DraftPatient } from '@/storage/prefs';
 import { useTheme } from '@/theme/ThemeProvider';
 import { Button, Card, Chip, Screen, Stamp, Text } from '@/ui';
-import { validateKimlik, type KimlikForm } from './dogrulama';
-import { KimlikAdimi } from './KimlikAdimi';
+import { HastaSecAdimi, type SeciliHasta } from './HastaSecAdimi';
 import { RaporAdimi } from './RaporAdimi';
+import { TurAdimi } from './TurAdimi';
 import { deleteDraft, saveDraft } from './taslak';
-import { ageOn, type CropFraction } from './maske';
+import type { CropFraction } from './maske';
 import type { PageOcr } from './ocr';
 import { readReport } from './ocr';
+import { turBasligi } from './rapor';
 
-type AnonymousResult = { kod: string; ziyaret_sayisi: number; ilaclar: string[]; semptom_sayisi: number };
+type Adim = 'hasta' | 'sayfalar' | 'tur' | 'bitti';
 
-const EMPTY: KimlikForm = { adSoyad: '', cinsiyet: null, dogumTarihi: null, tcKimlik: '' };
+const BASLIK: Record<Adim, string> = {
+  hasta: 'Adım 1/3 · Hasta seçin ya da yeni hasta kaydedin',
+  sayfalar: 'Adım 2/3 · Rapor sayfaları',
+  tur: 'Adım 3/3 · Tür ve onay',
+  bitti: '',
+};
+const SIRA: Adim[] = ['hasta', 'sayfalar', 'tur'];
 
 export function YeniHastaEkrani() {
   const { colors } = useTheme();
   const { user, client } = useAuth();
   const ownerId = user?.id ?? 0;
-  const [adim, setAdim] = useState<1 | 2 | 'bitti'>(1);
-  const [form, setForm] = useState<KimlikForm>(EMPTY);
-  const [errors, setErrors] = useState<Partial<Record<keyof KimlikForm, string>>>({});
+  const [adim, setAdim] = useState<Adim>('hasta');
+  const [hasta, setHasta] = useState<SeciliHasta | null>(null);
   const [pages, setPages] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [drafts, setDrafts] = useState<DraftPatient[]>([]);
@@ -34,35 +41,15 @@ export function YeniHastaEkrani() {
   const [reading, setReading] = useState(false);
   const readingRef = useRef(false);
   const crops = useRef<Record<string, CropFraction | null>>({});
-  const [submitting, setSubmitting] = useState(false);
-  const [saved, setSaved] = useState<AnonymousResult | null>(null);
-  const submitBlocker = !form.dogumTarihi
-    ? 'Anonim kayıt için 1. adımda doğum tarihi gerekli (sunucuya yalnızca yaş gider).'
-    : !form.cinsiyet
-      ? 'Anonim kayıt için 1. adımda cinsiyet seçin.'
-      : null;
+  const [oneri, setOneri] = useState<TurOnerisi | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [saved, setSaved] = useState<RaporSonucu | null>(null);
+  const [draftSaved, setDraftSaved] = useState(false);
+
+  const texts = pages.map((uri) => ocr[uri]?.result?.metin ?? '');
 
   function editText(uri: string, metin: string) {
     setOcr((old) => (old[uri]?.result ? { ...old, [uri]: { ...old[uri], result: { ...old[uri].result!, metin } } } : old));
-  }
-
-  async function submitAnonymous() {
-    if (submitBlocker || !form.dogumTarihi || !form.cinsiyet) return;
-    setSubmitting(true);
-    try {
-      const result = await client.post<AnonymousResult>('/api/m/kayit/anonim', {
-        yas: ageOn(form.dogumTarihi, new Date()),
-        cinsiyet: form.cinsiyet === 'Kadın' ? 'K' : 'E',
-        sayfalar: pages.map((uri) => ocr[uri]?.result?.metin ?? ''),
-        kimlik_onayi: true,
-      });
-      setSaved(result);
-      setAdim('bitti');
-    } catch (error) {
-      Alert.alert('Gönderilemedi', error instanceof Error ? error.message : 'Anonim kayıt sunucuya yazılamadı.');
-    } finally {
-      setSubmitting(false);
-    }
   }
 
   async function readPages(uris: string[]) {
@@ -97,18 +84,28 @@ export function YeniHastaEkrani() {
     }, [ownerId]),
   );
 
-  function next() {
-    const found = validateKimlik(form, new Date());
-    setErrors(found);
-    if (Object.keys(found).length === 0) setAdim(2);
+  async function suggestType() {
+    if (suggesting) return;
+    setSuggesting(true);
+    try {
+      setOneri(await client.post<TurOnerisi>('/api/m/rapor/tur-onerisi', { sayfalar: texts }));
+      setAdim('tur');
+    } catch (error) {
+      Alert.alert('Tür belirlenemedi', error instanceof Error && error.message ? error.message : 'Sunucuya ulaşılamadı.');
+    } finally {
+      setSuggesting(false);
+    }
   }
 
-  async function save() {
-    setSaved(null);
+  async function saveLocalDraft() {
+    if (!hasta) return;
     setSaving(true);
     try {
-      await saveDraft(form, pages, ownerId, pages.map((uri) => ocr[uri]?.result ?? null));
+      // Taslak cihazda kalır; sunucudaki hastanın adıyla etiketlenir.
+      await saveDraft({ adSoyad: hasta.ad, cinsiyet: null, dogumTarihi: null, tcKimlik: '' }, pages, ownerId, pages.map((uri) => ocr[uri]?.result ?? null));
       setDrafts(await prefs.getDraftsFor(ownerId));
+      setSaved(null);
+      setDraftSaved(true);
       setAdim('bitti');
     } catch {
       Alert.alert('Kaydedilemedi', 'Taslak cihaza yazılamadı. Lütfen tekrar deneyin.');
@@ -118,73 +115,101 @@ export function YeniHastaEkrani() {
   }
 
   function reset() {
-    setForm(EMPTY);
+    setHasta(null);
     setPages([]);
     setOcr({});
+    setOneri(null);
     setSaved(null);
-    setErrors({});
-    setAdim(1);
+    setDraftSaved(false);
+    crops.current = {};
+    setAdim('hasta');
   }
+
+  const altBaslik =
+    adim === 'bitti' ? (saved ? 'Rapor sunucuya kaydedildi' : 'Taslak kaydedildi') : `${BASLIK[adim]}${hasta && adim !== 'hasta' ? ` · ${hasta.ad}` : ''}`;
 
   return (
     <Screen>
       <View style={{ gap: 4 }}>
-        <Text variant="title">Yeni dosya</Text>
-        <Text variant="bodySmall" color="inkMuted">
-          {adim === 1 ? 'Adım 1/2 · Kimlik bilgileri (cihazda kalır)' : adim === 2 ? 'Adım 2/2 · Rapor sayfaları' : saved ? 'Anonim kayıt sunucuya eklendi' : 'Taslak kaydedildi'}
-        </Text>
+        <Text variant="title">Yeni rapor</Text>
+        <Text variant="bodySmall" color="inkMuted">{altBaslik}</Text>
       </View>
 
       {adim !== 'bitti' && (
         <View style={{ flexDirection: 'row', gap: 6 }}>
-          <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.primary }} />
-          <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: adim === 2 ? colors.primary : colors.line }} />
+          {SIRA.map((s, i) => (
+            <View
+              key={s}
+              style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i <= SIRA.indexOf(adim) ? colors.primary : colors.line }}
+            />
+          ))}
         </View>
       )}
 
-      {adim === 1 && (
+      {adim === 'hasta' && (
         <Animated.View entering={FadeInDown.duration(350)}>
-          <KimlikAdimi form={form} errors={errors} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} onNext={next} />
+          <HastaSecAdimi client={client} onSelect={(h) => { setHasta(h); setAdim('sayfalar'); }} />
         </Animated.View>
       )}
-      {adim === 2 && (
+      {adim === 'sayfalar' && (
         <Animated.View entering={FadeInDown.duration(350)}>
           <RaporAdimi
             pages={pages}
             onChange={setPages}
-            onBack={() => setAdim(1)}
-            onSave={save}
+            onBack={() => setAdim('hasta')}
+            onSave={saveLocalDraft}
             saving={saving}
             ocr={ocr}
             reading={reading}
             onRead={readPages}
             onCrop={(uri, crop) => { crops.current[uri] = crop; }}
             onEditText={editText}
-            onSubmit={submitAnonymous}
-            submitting={submitting}
-            submitBlocker={submitBlocker}
+            onNext={() => { void suggestType(); }}
+            nextLoading={suggesting}
           />
         </Animated.View>
       )}
-      {adim === 'bitti' && saved && (
+      {adim === 'tur' && hasta && oneri && (
+        <Animated.View entering={FadeInDown.duration(350)}>
+          <TurAdimi
+            client={client}
+            hastaId={hasta.id}
+            hastaAd={hasta.ad}
+            oneri={oneri}
+            sayfalar={texts}
+            onEditText={(index, metin) => editText(pages[index], metin)}
+            onSaved={(result) => { setSaved(result); setAdim('bitti'); }}
+            onBack={() => setAdim('sayfalar')}
+          />
+        </Animated.View>
+      )}
+      {adim === 'bitti' && saved && hasta && (
         <View style={{ gap: 18, paddingVertical: 20 }}>
-          <Stamp title={saved.kod} subtitle="ANONİM KAYIT OLUŞTURULDU" />
+          <Stamp title={turBasligi(saved.form_kodu, saved.form_adi)} subtitle="RAPOR KAYDEDİLDİ" />
           <Text variant="bodySmall" color="inkMuted" style={{ textAlign: 'center' }}>
-            {`${saved.ziyaret_sayisi} sayfa, ${saved.semptom_sayisi} semptom ifadesi${saved.ilaclar.length ? `, ilaçlar: ${saved.ilaclar.join(', ')}` : ''}.`}
+            {`Rapor kaydedildi: ${saved.form_adi ?? saved.form_kodu}`}
           </Text>
-          <Text variant="bodySmall" style={{ textAlign: 'center' }}>
-            Bu kodu hastanın kendi dosyasına not edin. Sunucu kodun kime ait olduğunu bilmez.
-          </Text>
-          <Button title="Yeni dosya başlat" onPress={reset} />
+          {Object.entries(saved.tablolar)
+            .filter(([, n]) => n > 0)
+            .map(([tablo, n]) => (
+              <Text key={tablo} variant="mono" color="inkMuted" style={{ textAlign: 'center' }}>{`${tablo}: ${n} satır`}</Text>
+            ))}
+          {(saved.ilaclar.length > 0 || saved.semptom_sayisi > 0) && (
+            <Text variant="bodySmall" color="inkMuted" style={{ textAlign: 'center' }}>
+              {`${saved.semptom_sayisi} semptom ifadesi${saved.ilaclar.length ? `, ilaçlar: ${saved.ilaclar.join(', ')}` : ''}`}
+            </Text>
+          )}
+          <Button title="Hastanın dosyasını aç" onPress={() => router.push(`/dosya/${hasta.id}`)} />
+          <Button title="Yeni rapor başlat" variant="ghost" onPress={reset} />
         </View>
       )}
-      {adim === 'bitti' && !saved && (
+      {adim === 'bitti' && !saved && draftSaved && (
         <View style={{ gap: 18, paddingVertical: 20 }}>
           <Stamp title="TASLAK KAYDEDİLDİ" subtitle="RAPOR SAYFALARI VE OCR SONUÇLARI" />
           <Text variant="bodySmall" color="inkMuted" style={{ textAlign: 'center' }}>
-            Fotoğraflar ve okunabilen metinler bu cihazda saklandı. Hasta kaydı henüz sunucuya eklenmedi.
+            Fotoğraflar ve okunabilen metinler bu cihazda saklandı. Rapor henüz sunucuya eklenmedi.
           </Text>
-          <Button title="Yeni dosya başlat" onPress={reset} />
+          <Button title="Yeni rapor başlat" onPress={reset} />
         </View>
       )}
 

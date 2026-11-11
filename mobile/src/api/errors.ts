@@ -6,6 +6,7 @@ export class ApiError extends Error {
     public status: number | null,
     message: string,
     public kod?: string,
+    public hastaId?: number,
   ) {
     super(message);
     this.name = 'ApiError';

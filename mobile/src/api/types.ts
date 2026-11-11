@@ -57,3 +57,32 @@ export type SistemDurumu = {
   semptom_indeksi: boolean;
   ollama: boolean;
 };
+
+export type TurOnerisi = { form_kodu: string; form_adi: string | null; kaynak: 'ocr_kod' | 'govde_kelime' | 'bulunamadi' };
+export type RaporSonucu = {
+  belge_id: number;
+  form_kodu: string;
+  form_adi: string | null;
+  tablolar: Record<string, number>;
+  ilaclar: string[];
+  semptom_sayisi: number;
+  kayit_oncesi_temizlenen: Record<string, number>;
+  tekrar: boolean;
+};
+export type BelgeOzeti = {
+  id: number;
+  form_kodu: string | null;
+  form_adi: string;
+  tarih: string | null;
+  sayfa_sayisi: number;
+  kaynak: 'excel' | 'mobil';
+};
+export type BelgeDetayi = {
+  id: number;
+  hasta_id: number;
+  form_kodu: string | null;
+  form_adi: string;
+  tarih: string | null;
+  kaynak: 'excel' | 'mobil';
+  sayfalar: { sayfa_no: number; metin: string }[];
+};

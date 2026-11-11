@@ -22,24 +22,21 @@ type Props = {
   onRead: (uris: string[]) => Promise<void>;
   onCrop: (uri: string, crop: CropFraction | null) => void;
   onEditText: (uri: string, metin: string) => void;
-  onSubmit: () => void;
-  submitting: boolean;
-  submitBlocker: string | null; // anonim kaydı engelleyen eksik (ör. doğum tarihi yok)
+  onNext: () => void; // tüm sayfalar okununca: tür ve onay adımı
+  nextLoading: boolean;
 };
 
-export function RaporAdimi({ pages, onChange, onBack, onSave, saving, ocr, reading, onRead, onCrop, onEditText, onSubmit, submitting, submitBlocker }: Props) {
+export function RaporAdimi({ pages, onChange, onBack, onSave, saving, ocr, reading, onRead, onCrop, onEditText, onNext, nextLoading }: Props) {
   const { colors } = useTheme();
   const picking = useRef(false);
   const [toMask, setToMask] = useState<string[]>([]);
-  const [consent, setConsent] = useState(false);
-  const busy = reading || saving || submitting || toMask.length > 0;
+  const busy = reading || saving || nextLoading || toMask.length > 0;
   const allRead = pages.length > 0 && pages.every((uri) => ocr[uri]?.status === 'done' && ocr[uri].result?.metin.trim());
 
   function masked(maskedUri: string, crop: CropFraction | null) {
     setToMask((queue) => queue.slice(1));
     onCrop(maskedUri, crop);
     onChange([...pages, maskedUri]);
-    setConsent(false);
     void onRead([maskedUri]);
   }
 
@@ -114,7 +111,7 @@ export function RaporAdimi({ pages, onChange, onBack, onSave, saving, ocr, readi
                 value={page.result?.metin ?? ''}
                 placeholder="Bu fotoğrafta metin bulunamadı. Daha net bir fotoğraf deneyebilirsiniz."
                 placeholderTextColor={colors.inkMuted}
-                onChangeText={(text) => { setConsent(false); onEditText(uri, text); }}
+                onChangeText={(text) => onEditText(uri, text)}
                 style={{
                   minHeight: 120, textAlignVertical: 'top', backgroundColor: colors.surface, borderRadius: radius.input,
                   borderWidth: 1, borderColor: colors.line, padding: 12, fontFamily: fontFamily.mono, fontSize: 13, color: colors.ink,
@@ -134,27 +131,10 @@ export function RaporAdimi({ pages, onChange, onBack, onSave, saving, ocr, readi
         Karartılmış fotoğraf sunucuda Qwen ile okunur ve saklanmaz. Bir sayfa birkaç dakika sürebilir. Okunan metin hatalı olabilir; düzeltip kimlik bilgisi kalmadığını kontrol edin.
       </Text>
 
-      {allRead && (
-        <View style={{ gap: 10, padding: 12, borderRadius: radius.input, borderWidth: 1, borderColor: colors.line }}>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: consent }}
-            onPress={() => setConsent((c) => !c)}
-            style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}
-          >
-            <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.primary, backgroundColor: consent ? colors.primary : 'transparent' }} />
-            <Text variant="bodySmall" style={{ flex: 1 }}>
-              Metinleri okudum; ad, TC, adres, telefon veya dosya numarası gibi kimlik bilgisi kalmadı.
-            </Text>
-          </Pressable>
-          {submitBlocker && <Text variant="label" color="danger">{submitBlocker}</Text>}
-          <Button title="Anonim kaydı sunucuya gönder" onPress={onSubmit} loading={submitting} disabled={!consent || !!submitBlocker || busy} />
-          <Text variant="label" color="inkMuted">Sunucuya yalnızca yaş, cinsiyet ve bu metinler gider; ad ve TC gitmez.</Text>
-        </View>
-      )}
+      {allRead && <Button title="Devam: tür ve onay" onPress={onNext} loading={nextLoading} disabled={busy} />}
 
       <Button title="Taslağı cihaza kaydet" variant={allRead ? 'ghost' : 'primary'} onPress={onSave} loading={saving} disabled={pages.length === 0 || busy} />
-      <Button title="Geri: kimlik bilgileri" variant="ghost" disabled={busy} onPress={onBack} />
+      <Button title="Geri: hasta seçimi" variant="ghost" disabled={busy} onPress={onBack} />
       {toMask[0] && <MaskeEditoru key={toMask[0]} uri={toMask[0]} onDone={masked} onCancel={() => setToMask((queue) => queue.slice(1))} />}
     </View>
   );
