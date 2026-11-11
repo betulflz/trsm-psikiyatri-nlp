@@ -112,7 +112,7 @@ it.each([
 ])('409 gövdesindeki hasta_id yalnız pozitif tam sayıysa alınır (%p)', async (raw, expected) => {
   const fetchImpl: AnyMock = jest.fn(() => jsonResponse(409, { hata: 'var', kod: 'hasta_var', hasta_id: raw }));
   const { client } = makeClient(fetchImpl);
-  const error = await client.post('/api/m/hastalar', {}).catch((e) => e);
+  const error = (await client.post('/api/m/hastalar', {}).catch((e: unknown) => e)) as ApiError;
   expect(error).toBeInstanceOf(ApiError);
   expect(error.hastaId).toBe(expected);
 });
