@@ -153,4 +153,8 @@ def resolve_page_types(header, excel, body=None, continues=None):
             result[(key, page)] = resolved
             if resolved[0]:
                 previous = resolved[0]
+            elif continues is not None:
+                # Kapı sayfayı yalnız bitişik önceki sayfayla karşılaştırır; türü bilinmeyen bir
+                # sayfanın ötesinden tür taşınırsa kapı ile taşınan tür farklı sayfalara bakar.
+                previous = None
     return result

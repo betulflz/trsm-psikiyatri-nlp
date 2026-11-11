@@ -56,9 +56,19 @@ def test_cozumleme_continues_hayir_derse_belirsiz():
         "RH.FR.005", "onceki_sayfa")
 
 
-def test_belirsiz_sayfa_oncekinin_turunu_silmez():
+def test_kapi_verilmisse_belirsiz_sayfa_zinciri_koparir():
+    # Kapı sayfa 3'ü yalnız sayfa 2 ile karşılaştırır; sayfa 2 türsüzse 005 onun üzerinden taşınmaz.
     a = pdf_key("a")
+    header = {(a, 1): "RH.FR.005", (a, 2): None, (a, 3): None}
+    result = resolve_page_types(header, {}, continues=lambda k, p: True)
+    assert result[(a, 2)] == ("RH.FR.005", "onceki_sayfa")  # bitişik sayfa 1, kapı evet dedi
     header = {(a, 1): "RH.FR.005", (a, 2): None, (a, 3): None}
     result = resolve_page_types(header, {}, continues=lambda k, p: p == 3)
     assert result[(a, 2)] == (None, "belirsiz")
-    assert result[(a, 3)] == ("RH.FR.005", "onceki_sayfa")
+    assert result[(a, 3)] == (None, "belirsiz")  # türü bilinmeyen sayfa 2'nin ötesinden taşınmaz
+
+
+def test_kapisiz_eski_davranis_ayni():
+    a = pdf_key("a")
+    header = {(a, 1): "RH.FR.005", (a, 2): None, (a, 3): None}
+    assert resolve_page_types(header, {})[(a, 3)] == ("RH.FR.005", "onceki_sayfa")
