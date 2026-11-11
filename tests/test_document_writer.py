@@ -58,10 +58,14 @@ def test_write_document_005_ziyaret_belgeye_bagli():
 def test_write_document_diger_yalniz_ham_satir():
     conn, cur, question_ids, hasta_id = _hazirla()
     report = defaultdict(int)
+    kullanici_id = cur.execute(
+        "INSERT INTO kullanici (kullanici_adi, ad_soyad, rol, sifre_hash, olusturma_zamani) "
+        "VALUES ('u1', 'x', 'doktor', 'x', 'x') RETURNING id"
+    ).fetchone()[0]
     belge_id = write_document(
         cur, report, hasta_id=hasta_id, form_code="DIGER", source_name="x.pdf",
         pages=[(1, "mobil_doktor", [_row("a", "b")])], question_ids=question_ids,
-        belge_fields={"kaynak": "mobil", "istek_kimligi": "abc"},
+        belge_fields={"kaynak": "mobil", "istek_kimligi": "abc", "kaydeden_kullanici_id": kullanici_id},
     )
     assert conn.execute("SELECT kaynak, istek_kimligi FROM belge WHERE id = %s", (belge_id,)).fetchone() == ("mobil", "abc")
     assert conn.execute("SELECT COUNT(*) FROM ham_satir").fetchone()[0] == 1
@@ -76,3 +80,14 @@ def test_belge_fields_bilinmeyen_sutun_reddedilir():
             pages=[(1, "mobil_doktor", [_row("a", "b")])], question_ids=question_ids,
             belge_fields={"hasta_id; DROP TABLE belge": 1},
         )
+
+
+def test_istek_kimligi_kullanicisiz_yazilmaz():
+    conn, cur, question_ids, hasta_id = _hazirla()
+    with pytest.raises(ValueError):
+        write_document(
+            cur, defaultdict(int), hasta_id=hasta_id, form_code="RH.FR.004", source_name="x.pdf",
+            pages=[(1, "mobil_doktor", [_row("a", "b")])], question_ids=question_ids,
+            belge_fields={"istek_kimligi": "k1"},
+        )
+    assert conn.execute("SELECT COUNT(*) FROM belge").fetchone()[0] == 0

@@ -244,6 +244,20 @@ BEGIN
         ALTER TABLE belge ADD CONSTRAINT belge_kullanici_istek_key
             UNIQUE (kaydeden_kullanici_id, istek_kimligi);
     END IF;
+    -- NULL kullanıcı UNIQUE'i atlatır; Excel satırları (NULL, NULL) serbest kalır, mobil satırlar zorunlu.
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'belge'::regclass AND conname = 'belge_istek_kullanici_chk') THEN
+        ALTER TABLE belge ADD CONSTRAINT belge_istek_kullanici_chk
+            CHECK (istek_kimligi IS NULL OR kaydeden_kullanici_id IS NOT NULL);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'belge'::regclass AND conname = 'belge_mobil_kullanici_chk') THEN
+        ALTER TABLE belge ADD CONSTRAINT belge_mobil_kullanici_chk
+            CHECK (kaynak <> 'mobil' OR (kaydeden_kullanici_id IS NOT NULL AND istek_kimligi IS NOT NULL));
+    END IF;
+END $$;
+
+-- Ayrı blok: eski verideki bir FK hatası yukarıdaki tekillik/CHECK geçişini geri almasın.
+DO $$
+BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'belge'::regclass AND conname = 'belge_form_kodu_fkey') THEN
         ALTER TABLE belge ADD CONSTRAINT belge_form_kodu_fkey
             FOREIGN KEY (form_kodu) REFERENCES form_turu(kod);

@@ -81,6 +81,9 @@ def write_document(
     if unknown:
         raise ValueError(f"belge_fields içinde izin verilmeyen sütun: {sorted(unknown)}")
 
+    if extra.get("istek_kimligi") is not None and extra.get("kaydeden_kullanici_id") is None:
+        raise ValueError("istek_kimligi, kaydeden_kullanici_id olmadan yazılamaz")
+
     # Çağıranın satır sözlükleri değişmesin diye kopya alınır.
     pages = [(no, source, [dict(r) for r in rows]) for no, source, rows in pages]
     for _, _, rows in pages:

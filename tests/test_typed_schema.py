@@ -194,3 +194,43 @@ def test_eski_tekli_unique_bilesige_yukseltilir():
         a, b = _iki_kullanici(conn)
         _mobil_belge(conn, a, "k1")
         _mobil_belge(conn, b, "k1")
+
+
+def _belge_ham(conn, **alanlar):
+    hasta_id = conn.execute("INSERT INTO hasta (dosya_adi) VALUES (%s) RETURNING id", (f"h{len(alanlar)}{id(alanlar)}",)).fetchone()[0]
+    sutunlar = ["hasta_id", "kaynak_dosya_adi", *alanlar]
+    conn.execute(
+        f"INSERT INTO belge ({', '.join(sutunlar)}) VALUES ({', '.join(['%s'] * len(sutunlar))})",
+        [hasta_id, "x", *alanlar.values()],
+    )
+
+
+def test_kullanicisiz_istek_kimligi_reddedilir():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        with pytest.raises(psycopg.errors.CheckViolation):
+            _belge_ham(conn, istek_kimligi="k1")
+
+
+def test_mobil_belge_kullanici_ve_anahtar_ister():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        kullanici, _ = _iki_kullanici(conn)
+        for alanlar in (
+            {"kaynak": "mobil"},
+            {"kaynak": "mobil", "kaydeden_kullanici_id": kullanici},
+            {"kaynak": "mobil", "istek_kimligi": "k1"},
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with conn.transaction():
+                    _belge_ham(conn, **alanlar)
+        _belge_ham(conn, kaynak="mobil", kaydeden_kullanici_id=kullanici, istek_kimligi="k1")
+
+
+def test_excel_satiri_kullanicisiz_birden_fazla_eklenir():
+    with fresh_connection() as conn:
+        create_schema(conn)
+        create_schema(conn)
+        _belge_ham(conn)
+        _belge_ham(conn, tarih="2024-01-01")
+        assert conn.execute("SELECT COUNT(*) FROM belge").fetchone()[0] == 2
