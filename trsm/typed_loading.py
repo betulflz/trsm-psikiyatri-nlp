@@ -14,9 +14,9 @@ from trsm.document_writer import (  # noqa: F401  (dışarıdan buradan da alın
     _mask_pair,
     _relationship_only,
     _section_date,
+    risk_question_ids,
     write_document,
 )
-from trsm.form_parsing import RISK_QUESTIONS
 from trsm.page_types import body_page_codes, excel_page_codes, pdf_key, resolve_page_types
 from trsm.patient_consolidation import _person_key, build_document_folder_map
 
@@ -78,11 +78,7 @@ def load_typed_database(conn, df, header_codes, source_roots):
         })
 
     cur = conn.cursor()
-    cur.executemany(
-        "INSERT INTO risk_sorusu (kod, bolum, metin) VALUES (%s, %s, %s) ON CONFLICT (kod) DO NOTHING",
-        [(code, section, text) for code, (section, text) in RISK_QUESTIONS.items()],
-    )
-    question_ids = dict(cur.execute("SELECT kod, id FROM risk_sorusu").fetchall())
+    question_ids = risk_question_ids(cur)
 
     report = report_counts
     report["excel_satiri"] = len(df)

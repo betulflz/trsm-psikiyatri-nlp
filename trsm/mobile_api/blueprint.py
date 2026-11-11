@@ -8,10 +8,11 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from trsm.db import create_schema, get_connection
 from trsm.mobile_api import queries
-from trsm.mobile_api.anonymous_record import MAX_ISTEK_BAYT, RecordError, save_anonymous_record
+from trsm.mobile_api.anonymous_record import RecordError, save_anonymous_record
 from trsm.mobile_api.ocr import MAX_IMAGE_BYTES, OcrError, OcrQueue, parse_crop
 from trsm.mobile_api.auth import issue_token, make_serializer, read_token
 from trsm.mobile_api.login_limit import LoginLimiter, client_source
+from trsm.mobile_api.report_record import MAX_ISTEK_BAYT
 from trsm.mobile_api.users import authenticate, get_user, list_users
 
 CLINICAL_ROLES = ("doktor", "hemsire")

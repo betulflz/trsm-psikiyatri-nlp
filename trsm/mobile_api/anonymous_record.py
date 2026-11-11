@@ -12,14 +12,11 @@ from datetime import date
 from trsm.deidentification import deidentify
 from trsm.drug_matching import build_surface_form_index_from_db
 from trsm.mobile_api.errors import RecordError  # noqa: F401  (blueprint buradan içe aktarıyor)
-from trsm.medication_pipeline import extract_medications_from_text
-from trsm.symptom_extraction import is_probable_symptom, split_into_phrases
+from trsm.mobile_api.report_record import extract_clinical, validate_pages
 
 KAYNAK = "mobil_anonim"
 CINSIYETLER = {"K": "Kadın", "E": "Erkek"}
 MIN_YAS, MAX_YAS = 15, 100
-MAX_SAYFA, MAX_KARAKTER, MAX_TOPLAM = 20, 20_000, 100_000
-MAX_ISTEK_BAYT = 512 * 1024
 
 
 def validate(body, today):
@@ -33,12 +30,7 @@ def validate(body, today):
     cinsiyet = CINSIYETLER.get(body.get("cinsiyet"))
     if cinsiyet is None:
         raise RecordError("cinsiyet_gecersiz", "Cinsiyet K ya da E olmalı.")
-    pages = body.get("sayfalar")
-    if (not isinstance(pages, list) or not 1 <= len(pages) <= MAX_SAYFA
-            or not all(isinstance(p, str) and p.strip() and len(p) <= MAX_KARAKTER for p in pages)):
-        raise RecordError("sayfa_gecersiz", f"1–{MAX_SAYFA} sayfa metni gerekli (sayfa başına en fazla {MAX_KARAKTER} karakter).")
-    if sum(len(p) for p in pages) > MAX_TOPLAM:
-        raise RecordError("sayfa_gecersiz", f"Toplam metin en fazla {MAX_TOPLAM} karakter olabilir.")
+    pages = validate_pages(body.get("sayfalar"))
     raw_date = body.get("ziyaret_tarihi") or today.isoformat()
     try:
         visit_date = date.fromisoformat(raw_date)
@@ -82,19 +74,9 @@ def save_anonymous_record(conn, body, today):
             (hasta_id, visit_date.isoformat(), page_no, KAYNAK, text),
         )
         ziyaret_id = cur.fetchone()[0]
-        meds = extract_medications_from_text(text, surface_forms)
-        cur.executemany(
-            """INSERT INTO ilac_kullanimi (ziyaret_id, ilac_adi_normalize, ilac_adi_ham, doz, siklik, eslesme_guveni)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
-            [(ziyaret_id, m["ilac_adi_normalize"], m["ilac_adi_ham"], m["doz"], m["siklik"], m["eslesme_guveni"]) for m in meds],
-        )
-        drugs += [m["ilac_adi_normalize"] for m in meds]
-        phrases = [p for p in split_into_phrases(text) if is_probable_symptom(p, surface_forms)]
-        cur.executemany(
-            "INSERT INTO semptom_kaydi (ziyaret_id, ifade_ham, kategori) VALUES (%s, %s, %s)",
-            [(ziyaret_id, phrase, None) for phrase in phrases],
-        )
-        symptom_count += len(phrases)
+        page_drugs, page_symptoms = extract_clinical(cur, [(ziyaret_id, text)], surface_forms)
+        drugs += page_drugs
+        symptom_count += page_symptoms
     conn.commit()
     return {
         "kod": code,

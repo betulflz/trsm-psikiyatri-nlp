@@ -11,6 +11,7 @@ from trsm.form_parsing import (
     CARE_PLAN_HEADERS,
     HOME_VISIT_HEADERS,
     PSYCHOEDUCATION_HEADERS,
+    RISK_QUESTIONS,
     is_identity_label,
     is_printed_label,
     normalize_label,
@@ -30,6 +31,15 @@ _BELGE_EXTRA_COLUMNS = (
     "kaynak", "kaydeden_kullanici_id", "kayit_zamani", "onerilen_form_kodu",
     "tur_belirleme", "istek_kimligi",
 )
+
+
+def risk_question_ids(cur):
+    """Risk sorularını (yoksa) yazar ve ``{kod: id}`` döner; Excel ve mobil kayıt ortak kullanır."""
+    cur.executemany(
+        "INSERT INTO risk_sorusu (kod, bolum, metin) VALUES (%s, %s, %s) ON CONFLICT (kod) DO NOTHING",
+        [(code, section, text) for code, (section, text) in RISK_QUESTIONS.items()],
+    )
+    return dict(cur.execute("SELECT kod, id FROM risk_sorusu").fetchall())
 
 
 def _mask(value):
