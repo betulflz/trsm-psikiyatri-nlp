@@ -8,11 +8,13 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from trsm.db import create_schema, get_connection
 from trsm.mobile_api import queries
-from trsm.mobile_api.anonymous_record import RecordError, save_anonymous_record
+from trsm.mobile_api.errors import RecordError
 from trsm.mobile_api.ocr import MAX_IMAGE_BYTES, OcrError, OcrQueue, parse_crop
 from trsm.mobile_api.auth import issue_token, make_serializer, read_token
 from trsm.mobile_api.login_limit import LoginLimiter, client_source
-from trsm.mobile_api.report_record import MAX_ISTEK_BAYT
+from trsm.mobile_api.patients import create_patient
+from trsm.mobile_api.report_record import MAX_ISTEK_BAYT, save_report, validate_pages
+from trsm.ocr_rows import suggest_form_code
 from trsm.mobile_api.users import authenticate, get_user, list_users
 
 CLINICAL_ROLES = ("doktor", "hemsire")
@@ -132,18 +134,70 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
             current_app.logger.warning("OCR isteği reddedildi (%s): %s", exc.status, exc)
             return _error(exc.status, "ocr_hatasi", str(exc))
 
-    @bp.post("/kayit/anonim")
+    @bp.post("/hastalar")
     @requires(*CLINICAL_ROLES)
-    def anonymous_record():
+    def create_patient_view():
+        body = request.get_json(silent=True)
+        try:
+            with connect() as conn:
+                return jsonify(create_patient(conn, body if isinstance(body, dict) else {}, today())), 201
+        except RecordError as exc:
+            if exc.code == "hasta_var":
+                response, status = _error(409, exc.code, str(exc))
+                return jsonify({**response.get_json(), "hasta_id": exc.hasta_id}), status
+            return _error(400, exc.code, str(exc))
+
+    @bp.post("/rapor/tur-onerisi")
+    @requires(*CLINICAL_ROLES)
+    def type_suggestion():
         request.max_content_length = MAX_ISTEK_BAYT
         try:
             body = request.get_json(silent=True)
-            with connect() as conn:
-                return jsonify(save_anonymous_record(conn, body, today())), 201
+            pages = validate_pages(body.get("sayfalar") if isinstance(body, dict) else None)
         except RequestEntityTooLarge:
             return _error(413, "istek_buyuk", "Gönderilen metin çok büyük.")
         except RecordError as exc:
             return _error(400, exc.code, str(exc))
+        suggestion = suggest_form_code(pages)
+        with connect() as conn:
+            row = conn.execute("SELECT ad FROM form_turu WHERE kod = %s", (suggestion["form_kodu"],)).fetchone()
+        return jsonify({**suggestion, "form_adi": row[0] if row else None})
+
+    @bp.post("/raporlar")
+    @requires(*CLINICAL_ROLES)
+    def save_report_view():
+        request.max_content_length = MAX_ISTEK_BAYT
+        try:
+            body = request.get_json(silent=True)
+            with connect() as conn:
+                # Kaydeden kullanıcı doğrulanmış token'dan gelir, gövdeden asla.
+                result = save_report(conn, body if isinstance(body, dict) else {}, g.mobil_kullanici["id"], today())
+        except RequestEntityTooLarge:
+            return _error(413, "istek_buyuk", "Gönderilen metin çok büyük.")
+        except RecordError as exc:
+            return _error(400, exc.code, str(exc))
+        return jsonify(result), 200 if result["tekrar"] else 201
+
+    @bp.get("/hastalar/<int:patient_id>/belgeler")
+    @requires(*CLINICAL_ROLES)
+    def patient_documents_view(patient_id):
+        if patient_id > MAX_INT_ARG:
+            return _error(404, "dosya_yok", "Dosya bulunamadı.")
+        with connect() as conn:
+            if conn.execute("SELECT 1 FROM hasta WHERE id = %s", (patient_id,)).fetchone() is None:
+                return _error(404, "dosya_yok", "Dosya bulunamadı.")
+            return jsonify({"belgeler": queries.patient_documents(conn, patient_id)})
+
+    @bp.get("/belgeler/<int:belge_id>")
+    @requires(*CLINICAL_ROLES)
+    def document_view(belge_id):
+        if belge_id > MAX_INT_ARG:
+            return _error(404, "belge_yok", "Belge bulunamadı.")
+        with connect() as conn:
+            detail = queries.document_detail(conn, belge_id)
+        if detail is None:
+            return _error(404, "belge_yok", "Belge bulunamadı.")
+        return jsonify(detail)
 
     @bp.get("/rapor/ocr/<is_id>")
     @requires(*CLINICAL_ROLES)

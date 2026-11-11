@@ -97,7 +97,7 @@ def list_patients(conn, today):
     for patient_id, tarih in conn.execute("SELECT hasta_id, tarih FROM ziyaret ORDER BY id"):
         dates_by_patient.setdefault(patient_id, []).append(_parse_iso(tarih))
     patients = []
-    for patient_id, name, gender, birth in conn.execute("SELECT id, dosya_adi, cinsiyet, dogum_tarihi FROM hasta ORDER BY id"):
+    for patient_id, name, gender, birth in conn.execute("SELECT id, COALESCE(ad_soyad, dosya_adi), cinsiyet, dogum_tarihi FROM hasta ORDER BY id"):
         dates = dates_by_patient.get(patient_id, [])
         dated = [d for d in dates if d is not None]
         patients.append({
@@ -116,7 +116,7 @@ def list_patients(conn, today):
 
 def patient_detail(conn, patient_id, today, threshold):
     row = conn.execute(
-        "SELECT id, dosya_adi, cinsiyet, dogum_tarihi FROM hasta WHERE id = %s", (patient_id,)
+        "SELECT id, COALESCE(ad_soyad, dosya_adi), cinsiyet, dogum_tarihi FROM hasta WHERE id = %s", (patient_id,)
     ).fetchone()
     if row is None:
         return None
@@ -203,4 +203,51 @@ def system_status(conn):
     return {
         "tablolar": {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in STATUS_TABLES},
         "db_boyutu_mb": round(size / 1_048_576, 1),
+    }
+
+
+BELIRSIZ_AD = "Türü belirsiz"
+
+
+def patient_documents(conn, hasta_id):
+    """Hastanın belgeleri (arşiv + mobil), tarih ve id azalan."""
+    rows = conn.execute(
+        """SELECT b.id, b.form_kodu, f.ad, b.tarih, b.kaynak,
+                  (SELECT COUNT(*) FROM belge_sayfa s WHERE s.belge_id = b.id)
+           FROM belge b LEFT JOIN form_turu f ON f.kod = b.form_kodu
+           WHERE b.hasta_id = %s ORDER BY b.tarih DESC NULLS LAST, b.id DESC""",
+        (hasta_id,),
+    ).fetchall()
+    return [
+        {"id": bid, "form_kodu": code, "form_adi": name or BELIRSIZ_AD, "tarih": tarih,
+         "sayfa_sayisi": pages, "kaynak": source}
+        for bid, code, name, tarih, source, pages in rows
+    ]
+
+
+def document_detail(conn, belge_id):
+    """Belgenin sayfa sayfa metni (kimliksizleştirilmiş `ham_satir`); yoksa None."""
+    row = conn.execute(
+        """SELECT b.id, b.hasta_id, b.form_kodu, f.ad, b.tarih, b.kaynak
+           FROM belge b LEFT JOIN form_turu f ON f.kod = b.form_kodu WHERE b.id = %s""",
+        (belge_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    bid, hasta_id, code, name, tarih, source = row
+    pages = {}
+    for page_no, sol, sag in conn.execute(
+        """SELECT s.sayfa_no, h.sol_metin, h.sag_metin FROM belge_sayfa s
+           LEFT JOIN ham_satir h ON h.belge_sayfa_id = s.id
+           WHERE s.belge_id = %s ORDER BY s.sayfa_no, h.sira""",
+        (belge_id,),
+    ):
+        lines = pages.setdefault(page_no, [])
+        line = " ".join(part for part in (sol, sag) if part)
+        if line:
+            lines.append(line)
+    return {
+        "id": bid, "hasta_id": hasta_id, "form_kodu": code, "form_adi": name or BELIRSIZ_AD,
+        "tarih": tarih, "kaynak": source,
+        "sayfalar": [{"sayfa_no": no, "metin": "\n".join(lines)} for no, lines in pages.items()],
     }

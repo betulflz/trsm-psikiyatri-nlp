@@ -183,3 +183,130 @@ def test_login_with_non_object_json_is_400(ctx, body):
     response = client.post("/api/m/giris", json=body)
     assert response.status_code == 400
     assert response.get_json()["kod"] == "eksik_bilgi"
+
+
+# --- Yeni rapor akışı (uydurma hasta ve metinler) ---
+
+YENI_HASTA = {"ad_soyad": "Deniz Örnekoğlu", "dogum_tarihi": "1984-03-05", "cinsiyet": "Kadın"}
+SAYFA_001 = "MEVCUT DURUM uykusuz\nAMAÇ/HEDEF uyku düzeni"
+
+
+def _rapor(hasta_id, **extra):
+    body = {"istek_kimligi": "istek-0001-abcd", "hasta_id": hasta_id, "form_kodu": "RH.FR.001",
+            "onerilen_form_kodu": "RH.FR.001", "sayfalar": [SAYFA_001, SAYFA_001], "kimlik_onayi": True}
+    body.update(extra)
+    return body
+
+
+def _yeni_hasta(client, headers):
+    response = client.post("/api/m/hastalar", json=YENI_HASTA, headers=headers)
+    assert response.status_code == 201
+    return response.get_json()["id"]
+
+
+def test_hasta_olustur_ve_listede_adiyla(ctx):
+    client, _ = ctx
+    headers = _login(client, "doktor")
+    hasta_id = _yeni_hasta(client, headers)
+    adlar = [h["ad"] for h in client.get("/api/m/hastalar", headers=headers).get_json()["hastalar"]]
+    assert "Deniz Örnekoğlu" in adlar
+    tekrar = client.post("/api/m/hastalar", json=YENI_HASTA, headers=headers)
+    assert tekrar.status_code == 409
+    assert tekrar.get_json()["kod"] == "hasta_var"
+    assert tekrar.get_json()["hasta_id"] == hasta_id
+    assert "Deniz" not in tekrar.get_json()["hata"]
+    detay = client.get(f"/api/m/hastalar/{hasta_id}", headers=headers).get_json()
+    assert detay["ad"] == "Deniz Örnekoğlu"
+
+
+def test_hasta_olustur_gecersiz_400(ctx):
+    client, _ = ctx
+    response = client.post("/api/m/hastalar", json={**YENI_HASTA, "ad_soyad": "Tek"},
+                           headers=_login(client, "doktor"))
+    assert response.status_code == 400
+    assert response.get_json()["kod"] == "ad_gecersiz"
+
+
+def test_tur_onerisi_ucu(ctx):
+    client, _ = ctx
+    path = client.application.config["TRSM_TEST_DB"]
+    with closing(get_connection(path)) as conn:
+        once = conn.execute("SELECT COUNT(*) FROM belge").fetchone()[0]
+    response = client.post("/api/m/rapor/tur-onerisi", json={"sayfalar": ["RH.FR.006 EV ZİYARETİ"]},
+                           headers=_login(client, "doktor"))
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["form_kodu"] == "RH.FR.006"
+    assert body["form_adi"] == "Ev Ziyareti"
+    assert body["kaynak"] == "ocr_kod"
+    with closing(get_connection(path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM belge").fetchone()[0] == once
+    bos = client.post("/api/m/rapor/tur-onerisi", json={"sayfalar": []}, headers=_login(client, "doktor"))
+    assert bos.status_code == 400
+
+
+def test_rapor_kaydet_ve_belgelerde_gor(ctx):
+    client, _ = ctx
+    headers = _login(client, "doktor")
+    hasta_id = _yeni_hasta(client, headers)
+    kayit = client.post("/api/m/raporlar", json=_rapor(hasta_id), headers=headers)
+    assert kayit.status_code == 201
+    belge_id = kayit.get_json()["belge_id"]
+    belgeler = client.get(f"/api/m/hastalar/{hasta_id}/belgeler", headers=headers).get_json()["belgeler"]
+    assert belgeler[0] == {"id": belge_id, "form_kodu": "RH.FR.001", "form_adi": "Bakım Planı – Değerlendirme",
+                           "tarih": "2026-10-12", "sayfa_sayisi": 2, "kaynak": "mobil"}
+    detay = client.get(f"/api/m/belgeler/{belge_id}", headers=headers).get_json()
+    assert detay["hasta_id"] == hasta_id
+    assert detay["form_adi"] == "Bakım Planı – Değerlendirme"
+    assert [s["sayfa_no"] for s in detay["sayfalar"]] == [1, 2]
+    assert "uykusuz" in detay["sayfalar"][0]["metin"]
+
+
+def test_rapor_kaydet_tekrar_200(ctx):
+    client, _ = ctx
+    headers = _login(client, "doktor")
+    hasta_id = _yeni_hasta(client, headers)
+    ilk = client.post("/api/m/raporlar", json=_rapor(hasta_id), headers=headers)
+    ikinci = client.post("/api/m/raporlar", json=_rapor(hasta_id), headers=headers)
+    assert ilk.status_code == 201
+    assert ikinci.status_code == 200
+    assert ikinci.get_json()["tekrar"] is True
+    assert ikinci.get_json()["belge_id"] == ilk.get_json()["belge_id"]
+
+
+def test_rapor_gecersiz_400_404(ctx):
+    client, _ = ctx
+    headers = _login(client, "doktor")
+    hasta_id = _yeni_hasta(client, headers)
+    yok = client.post("/api/m/raporlar", json=_rapor(999999), headers=headers)
+    assert (yok.status_code, yok.get_json()["kod"]) == (400, "hasta_yok")
+    tur = client.post("/api/m/raporlar", json=_rapor(hasta_id, form_kodu="X"), headers=headers)
+    assert (tur.status_code, tur.get_json()["kod"]) == (400, "tur_gecersiz")
+    assert client.get("/api/m/belgeler/999999", headers=headers).status_code == 404
+    assert client.get("/api/m/hastalar/999999/belgeler", headers=headers).status_code == 404
+
+
+def test_arsiv_belgesi_turu_belirsiz_listelenir(ctx):
+    client, ids = ctx
+    path = client.application.config["TRSM_TEST_DB"]
+    hasta_id = ids["ayse"]
+    with closing(get_connection(path)) as conn:
+        conn.execute("INSERT INTO belge (hasta_id, form_kodu, kaynak_dosya_adi, tarih) VALUES (%s, NULL, 'a.pdf', '2020-01-01')",
+                     (hasta_id,))
+        conn.commit()
+    belgeler = client.get(f"/api/m/hastalar/{hasta_id}/belgeler", headers=_login(client, "doktor")).get_json()["belgeler"]
+    assert belgeler[-1]["form_adi"] == "Türü belirsiz"
+    assert belgeler[-1]["kaynak"] == "excel"
+    assert belgeler[-1]["sayfa_sayisi"] == 0
+
+
+def test_anonim_uc_kaldirildi(ctx):
+    client, _ = ctx
+    assert client.post("/api/m/kayit/anonim", json={}, headers=_login(client, "doktor")).status_code == 404
+
+
+def test_admin_rapor_kaydedemez(ctx):
+    client, _ = ctx
+    headers = _login(client, "admin")
+    assert client.post("/api/m/raporlar", json=_rapor(1), headers=headers).status_code == 403
+    assert client.post("/api/m/hastalar", json=YENI_HASTA, headers=headers).status_code == 403

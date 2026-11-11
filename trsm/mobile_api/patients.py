@@ -57,7 +57,7 @@ def _find_duplicate(conn, name, birth):
 
 
 def create_patient(conn, body, today):
-    """Hastayı yazar ve COMMIT eder (`save_anonymous_record` gibi); API katmanı yalnız çağırır.
+    """Hastayı yazar ve COMMIT eder ; API katmanı yalnız çağırır.
 
     Aynı ad + doğum tarihli (ya da arşivde aynı adlı) hasta varsa ve `yine_de_ekle`
     verilmemişse `hasta_var` hatası mevcut hastanın id'siyle fırlatılır.
