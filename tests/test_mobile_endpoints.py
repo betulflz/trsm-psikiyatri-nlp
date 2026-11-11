@@ -310,3 +310,10 @@ def test_admin_rapor_kaydedemez(ctx):
     headers = _login(client, "admin")
     assert client.post("/api/m/raporlar", json=_rapor(1), headers=headers).status_code == 403
     assert client.post("/api/m/hastalar", json=YENI_HASTA, headers=headers).status_code == 403
+
+
+def test_hasta_olustur_buyuk_istek_413(ctx):
+    client, _ = ctx
+    body = {**YENI_HASTA, "ad_soyad": "Ad " + "x" * (600 * 1024)}
+    response = client.post("/api/m/hastalar", json=body, headers=_login(client, "doktor"))
+    assert response.status_code == 413

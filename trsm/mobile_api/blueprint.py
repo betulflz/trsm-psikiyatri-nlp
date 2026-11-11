@@ -137,8 +137,9 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     @bp.post("/hastalar")
     @requires(*CLINICAL_ROLES)
     def create_patient_view():
-        body = request.get_json(silent=True)
+        request.max_content_length = MAX_ISTEK_BAYT
         try:
+            body = request.get_json(silent=True)
             with connect() as conn:
                 return jsonify(create_patient(conn, body if isinstance(body, dict) else {}, today())), 201
         except RecordError as exc:
@@ -146,6 +147,8 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
                 response, status = _error(409, exc.code, str(exc))
                 return jsonify({**response.get_json(), "hasta_id": exc.hasta_id}), status
             return _error(400, exc.code, str(exc))
+        except RequestEntityTooLarge:
+            return _error(413, "istek_buyuk", "Gönderilen bilgi çok büyük.")
 
     @bp.post("/rapor/tur-onerisi")
     @requires(*CLINICAL_ROLES)
