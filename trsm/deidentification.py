@@ -75,7 +75,7 @@ _FOLDED_LETTER = "[a-zçğıöşü]"
 
 
 def mask_names(text, names):
-    """Hastanın kendi adının her parçasını (2+ harf) ``[İSİM]`` ile değiştirir.
+    """Hastanın kendi adını ve adının 3+ harfli parçalarını ``[İSİM]`` ile değiştirir.
 
     Etiketsiz geçen adlar ("Ayşe Örnek bugün geldi") ``deidentify`` ile yakalanamaz;
     hastanın adı bilindiği için doğrudan aranır. Eşleştirme Türkçe büyük/küçük harf
@@ -87,13 +87,22 @@ def mask_names(text, names):
     from trsm.mobile_api.highlights import _loose_fold as turkish_fold
 
     text = unicodedata.normalize("NFC", text or "")
-    parts = {turkish_fold(unicodedata.normalize("NFC", part))
-             for name in names or [] for part in (name or "").split() if len(part) >= 2}
-    if not text or not parts:
+    # Tek başına yalnız 3+ harfli, yalnız harften oluşan parçalar aranır: sayı ("12") ya da
+    # kısa parça ("Ay") tek başına aranırsa doz ve metin bozulur ("12 mg", "3 ay sonra").
+    # Böyle parçalar yalnız adın tamamı bitişik geçtiğinde ("Ay Deneme") maskelenir.
+    tokens_by_name = [[turkish_fold(unicodedata.normalize("NFC", part)) for part in (name or "").split()]
+                      for name in names or []]
+    def alone(part):
+        return len(part) >= 3 and part.isalpha()
+
+    patterns = {re.escape(part) for tokens in tokens_by_name for part in tokens if alone(part)}
+    patterns |= {r"\s+".join(re.escape(part) for part in tokens)
+                 for tokens in tokens_by_name if len(tokens) > 1 and not all(map(alone, tokens))}
+    if not text or not patterns:
         return text, 0
     folded = turkish_fold(text)  # karakter başına katlandığı için indeksler korunur
-    # Uzun parçalar önce: "Ayşe" ile "Ayşegül" adı birlikte verilirse tam eşleşme kazanır.
-    pattern = "|".join(re.escape(part) for part in sorted(parts, key=len, reverse=True))
+    # Uzun desenler önce: tam ad ve "Ayşegül" gibi uzun parça kısa parçadan önce eşleşir.
+    pattern = "|".join(sorted(patterns, key=len, reverse=True))
     regex = re.compile(rf"(?<!{_FOLDED_LETTER})(?:{pattern})(?!{_FOLDED_LETTER})")
     spans = [match.span() for match in regex.finditer(folded)]
     for start, end in reversed(spans):

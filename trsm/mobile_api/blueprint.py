@@ -1,6 +1,6 @@
 """Psikord mobil uygulamasının /api/m uç noktaları."""
 from contextlib import closing
-from datetime import date
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Blueprint, current_app, g, jsonify, request
@@ -47,7 +47,17 @@ def _int_arg(name, default):
     return value
 
 
-def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90, today=date.today,
+# Türkiye 2016'dan beri sürekli UTC+3. Sunucu (Oracle) UTC'de çalışsa da rapor ve doğum
+# tarihleri telefondaki güne göre denetlenir; yoksa 00:00-03:00 arası "bugün" ileri tarih sayılır.
+_TURKIYE = timezone(timedelta(hours=3))
+
+
+def clinic_today(now=None):
+    """Kliniğin (Türkiye) bugünkü tarihi."""
+    return (now or datetime.now(timezone.utc)).astimezone(_TURKIYE).date()
+
+
+def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90, today=clinic_today,
                             status_extra=lambda: {}, ocr_queue=None, login_limiter=None):
     serializer = make_serializer(secret_key)
     with closing(get_connection(database_url)) as conn:

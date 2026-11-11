@@ -16,7 +16,7 @@ import { deleteDraft, saveDraft } from './taslak';
 import type { CropFraction } from './maske';
 import type { PageOcr } from './ocr';
 import { readReport } from './ocr';
-import { turBasligi } from './rapor';
+import { newRequestId, turBasligi } from './rapor';
 
 type Adim = 'hasta' | 'sayfalar' | 'tur' | 'bitti';
 
@@ -45,6 +45,8 @@ export function YeniHastaEkrani() {
   const [suggesting, setSuggesting] = useState(false);
   const [saved, setSaved] = useState<RaporSonucu | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
+  // Tekrar korumasının anahtarı: rapor başına bir kez; yalnız yeni raporda ya da sayfalar değişince yenilenir.
+  const [istekKimligi, setIstekKimligi] = useState(newRequestId);
 
   const texts = pages.map((uri) => ocr[uri]?.result?.metin ?? '');
 
@@ -122,6 +124,7 @@ export function YeniHastaEkrani() {
     setSaved(null);
     setDraftSaved(false);
     crops.current = {};
+    setIstekKimligi(newRequestId());
     setAdim('hasta');
   }
 
@@ -155,7 +158,7 @@ export function YeniHastaEkrani() {
         <Animated.View entering={FadeInDown.duration(350)}>
           <RaporAdimi
             pages={pages}
-            onChange={setPages}
+            onChange={(next) => { setPages(next); setIstekKimligi(newRequestId()); }}
             onBack={() => setAdim('hasta')}
             onSave={saveLocalDraft}
             saving={saving}
@@ -177,6 +180,8 @@ export function YeniHastaEkrani() {
             hastaAd={hasta.ad}
             oneri={oneri}
             sayfalar={texts}
+            istekKimligi={istekKimligi}
+            onOpenFile={() => router.push(`/dosya/${hasta.id}`)}
             onEditText={(index, metin) => editText(pages[index], metin)}
             onSaved={(result) => { setSaved(result); setAdim('bitti'); }}
             onBack={() => setAdim('sayfalar')}

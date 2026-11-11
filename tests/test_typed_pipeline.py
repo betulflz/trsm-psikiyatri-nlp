@@ -267,3 +267,37 @@ def test_mobil_rapor_yeniden_kurulumda_tasinir(inputs):
     report = run(inputs, fresh_database_url(), legacy_database_url=legacy_url)
     assert report["mobil_belge"] == 1
     assert report["mobil_hasta"] == 1
+
+
+def test_mobil_rapor_ziyaret_tarihleri_ve_raporsuz_hasta_yeniden_kurulumda_korunur(inputs):
+    from datetime import date
+
+    from trsm.mobile_api.patients import create_patient
+    from trsm.mobile_api.report_record import save_report
+
+    legacy_url = fresh_database_url()
+    with get_connection(legacy_url) as conn:
+        create_schema(conn)
+        _user(conn, "doktor")
+        conn.commit()
+        user_id = conn.execute("SELECT id FROM kullanici").fetchone()[0]
+        hasta = create_patient(conn, {"ad_soyad": "Deniz Örnekoğlu", "dogum_tarihi": "1984-03-05",
+                                      "cinsiyet": "Kadın"}, date(2026, 11, 11))
+        create_patient(conn, {"ad_soyad": "Raporsuz Örnekoğlu", "dogum_tarihi": "1990-01-02",
+                              "cinsiyet": "Erkek"}, date(2026, 11, 11))
+        save_report(conn, {"istek_kimligi": "istek-0002-abcd", "hasta_id": hasta["id"], "form_kodu": "RH.FR.005",
+                           "onerilen_form_kodu": "RH.FR.005", "rapor_tarihi": "2026-11-01",
+                           "sayfalar": ["Giriş notu\n12.03.2024 uyku iyi\n15.04.2024 doz arttı"],
+                           "kimlik_onayi": True}, user_id, date(2026, 11, 11))
+        before = conn.execute("SELECT tarih, ham_mudahale_metni FROM ziyaret ORDER BY tarih").fetchall()
+    target = fresh_database_url()
+    report = run(inputs, target, legacy_database_url=legacy_url)
+    assert report["mobil_hasta"] == 2
+    with get_connection(target) as conn:
+        after = conn.execute(
+            """SELECT z.tarih, z.ham_mudahale_metni FROM ziyaret z JOIN belge b ON b.id = z.belge_id
+               WHERE b.kaynak = 'mobil' ORDER BY z.tarih"""
+        ).fetchall()
+        assert conn.execute("SELECT COUNT(*) FROM hasta WHERE ad_soyad = 'Raporsuz Örnekoğlu'").fetchone()[0] == 1
+    assert len(before) == 3
+    assert after == before

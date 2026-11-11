@@ -282,3 +282,21 @@ def test_ayni_kimlik_baska_hasta_icin_reddedilir(conn):
     assert hata.value.code == "istek_cakismasi"
     assert _count(conn, "SELECT COUNT(*) FROM belge") == 1
     assert save_report(conn, _body(ilk_hasta), user_id, BUGUN)["belge_id"] == ilk["belge_id"]
+
+
+def test_klinik_gunu_turkiye_saatine_gore():
+    # Sunucu UTC'de olsa bile telefonun (Türkiye) günü kullanılır: 22:30 UTC = ertesi gün 01:30.
+    from datetime import date, datetime, timezone
+
+    from trsm.mobile_api.blueprint import clinic_today
+
+    assert clinic_today(datetime(2026, 11, 11, 22, 30, tzinfo=timezone.utc)) == date(2026, 11, 12)
+    assert clinic_today(datetime(2026, 11, 11, 20, 59, tzinfo=timezone.utc)) == date(2026, 11, 11)
+
+
+def test_blueprint_varsayilan_gunu_klinik_gunu():
+    import inspect
+
+    from trsm.mobile_api.blueprint import clinic_today, create_mobile_blueprint
+
+    assert inspect.signature(create_mobile_blueprint).parameters["today"].default is clinic_today

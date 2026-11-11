@@ -84,3 +84,12 @@ def test_mask_names_kisa_parca_ve_bos_ad():
     from trsm.deidentification import mask_names
     assert mask_names("Ali o gün geldi", ["A Ali", "", "  "]) == ("[İSİM] o gün geldi", 1)
     assert mask_names("", ["Ali Veli"]) == ("", 0)
+
+
+def test_mask_names_sayi_ve_kisa_parca_dozu_bozmaz():
+    from trsm.deidentification import mask_names
+    metin, sayi = mask_names("50 mg, 12 mg, 120 mg, 12/8. Klasor geldi.", ["Klasor 12"])
+    assert metin == "50 mg, 12 mg, 120 mg, 12/8. [İSİM] geldi."
+    assert sayi == 1
+    metin, _ = mask_names("3 ay sonra kontrol. Ay Deneme geldi, DENEME iyi.", ["Ay Deneme"])
+    assert metin == "3 ay sonra kontrol. [İSİM] geldi, [İSİM] iyi."

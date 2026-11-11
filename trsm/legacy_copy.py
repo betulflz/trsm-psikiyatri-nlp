@@ -91,6 +91,32 @@ def _target_patient(src_conn, dst_conn, old_patient_id, report):
     return _copy_row(dst_conn, "hasta", columns, values)
 
 
+def _report_pages(src_conn, belge_id, form_code):
+    """Kaynak `ham_satir`'dan sayfa metinlerini yeniden kurar.
+
+    Klinik formlarda (005/001) ziyaret tarihi satırdan ayrılıp `ham_satir.tarih`'te durur;
+    metin yeniden ayrıştırılınca ziyaretler ve tarihleri aynı çıksın diye satırın başına
+    `GG.AA.YYYY` olarak geri eklenir. Diğer türlerde tarih metnin içinde kalmıştır.
+    """
+    from trsm.document_writer import CLINICAL_FORMS
+
+    pages = {}
+    for page_no, tarih, sol, sag in src_conn.execute(
+        """SELECT s.sayfa_no, h.tarih, h.sol_metin, h.sag_metin FROM belge_sayfa s
+           LEFT JOIN ham_satir h ON h.belge_sayfa_id = s.id
+           WHERE s.belge_id = %s ORDER BY s.sayfa_no, h.sira""",
+        (belge_id,),
+    ):
+        lines = pages.setdefault(page_no, [])
+        line = " ".join(part for part in (sol, sag) if part)
+        if not line:
+            continue
+        if form_code in CLINICAL_FORMS and tarih and len(tarih) == 10 and tarih[4] == "-":
+            line = f"{tarih[8:10]}.{tarih[5:7]}.{tarih[0:4]} {line}"
+        lines.append(line)
+    return ["\n".join(lines) for _, lines in sorted(pages.items())]
+
+
 def copy_mobile_reports(src_conn, dst_conn):
     """Kaynaktaki mobil raporları hedefte güncel ayrıştırıcılarla YENİDEN üretir.
 
@@ -100,12 +126,16 @@ def copy_mobile_reports(src_conn, dst_conn):
     Kullanıcılar önce `copy_non_excel_data` ile taşınmış olmalıdır.
     """
     from trsm.drug_matching import build_surface_form_index_from_db
-    from trsm.mobile_api.queries import document_detail
     from trsm.mobile_api.report_record import _write_report
 
     report = {"mobil_hasta": 0, "mobil_belge": 0, "mobil_belge_hastasiz": 0}
     if not _has_mobile_belge_column(src_conn):
         return report
+    # Raporu olmayan mobil hastalar da taşınır (doktorun kaydettiği hasta kaybolmaz).
+    for (old_patient,) in src_conn.execute(
+        "SELECT id FROM hasta WHERE dosya_adi LIKE 'mobil:%' ORDER BY id"
+    ).fetchall():
+        _target_patient(src_conn, dst_conn, old_patient, report)
     rows = src_conn.execute(
         """SELECT b.id, b.hasta_id, b.form_kodu, b.onerilen_form_kodu, b.tarih, b.istek_kimligi,
                   b.kayit_zamani, k.kullanici_adi
@@ -128,7 +158,7 @@ def copy_mobile_reports(src_conn, dst_conn):
         if hasta_id is None:
             report["mobil_belge_hastasiz"] += 1
             continue
-        pages = [page["metin"] for page in document_detail(src_conn, belge_id)["sayfalar"]]
+        pages = _report_pages(src_conn, belge_id, form_code)
         _write_report(
             cur, hasta_id=hasta_id, form_kodu=form_code, onerilen_form_kodu=suggested,
             rapor_tarihi=tarih, sayfalar=pages, kaydeden_kullanici_id=user[0], istek_kimligi=key,
