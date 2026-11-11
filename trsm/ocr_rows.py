@@ -8,46 +8,54 @@ from datetime import date
 from trsm.document_writer import CLINICAL_FORMS
 from trsm.page_types import _CODE_PATTERN, VALID_CODES, _page_body_code
 
-# Satır sonundaki EVET/HAYIR (Türkçe büyük/küçük harf: "Evet", "hayır", "HAYIR") ya da işaret.
-_ANSWER_END = re.compile(
-    r"^(?P<sol>.*?)\s*(?P<sag>[☑☐✓]|\b(?:evet|hay[ıi]r)\b)\s*$",
-    re.IGNORECASE,
-)
+_ANSWERS = frozenset({"evet", "hayır", "hayir", "☑", "☐", "✓"})
+_MARKS = "☑☐✓"
+_EARLIEST = date(1970, 1, 1)
 _DATE_AT_START = re.compile(r"^\s*(\d{1,2})[./\-](\d{1,2})[./\-](\d{2,4})\b")
 _DATE_ANYWHERE = re.compile(r"(?<!\d)(\d{1,2})[./\-](\d{1,2})[./\-](\d{2,4})(?!\d)")
 
 
-def _iso_date(day, month, year):
-    """GG, AA, YY(YY) -> 'YYYY-AA-GG'; geçersiz tarihte None.
+def _iso_date(day, month, year, report_date=""):
+    """GG, AA, YY(YY) -> 'YYYY-AA-GG'; geçersiz ya da [1970-01-01, rapor_tarihi] dışında None.
 
-    İki haneli yıl kuralı: 00-69 -> 20xx, 70-99 -> 19xx (geçmiş kayıtlar 1970'ten sonrasıdır).
+    Yıl ham metin olarak 2 ya da 4 haneli olmalı. İki haneli yıl kuralı: 00-69 -> 20xx,
+    70-99 -> 19xx (geçmiş kayıtlar 1970'ten sonrasıdır).
     """
+    if len(year) not in (2, 4):
+        return None
     year = int(year) if len(year) == 4 else (
         2000 + int(year) if int(year) < 70 else 1900 + int(year))
-    if len(str(year)) != 4:  # 3 haneli yıl ("202") tarih sayılmaz
-        return None
     try:
-        return date(year, int(month), int(day)).isoformat()
+        found = date(year, int(month), int(day))
+        latest = date.fromisoformat(report_date) if report_date else None
     except ValueError:
         return None
+    if found < _EARLIEST or (latest and found > latest):
+        return None
+    return found.isoformat()
 
 
-def _leading_date(line):
+def _leading_date(line, report_date):
     """(iso_tarih, tarihsiz_kalan) ya da (None, line); yalnız geçerli tarih sayılır."""
     match = _DATE_AT_START.match(line)
     if match:
-        iso = _iso_date(*match.groups())
+        iso = _iso_date(*match.groups(), report_date)
         if iso:
             return iso, line[match.end():].strip(" \t:-–")
     return None, line
 
 
-def _any_date(line):
+def _any_date(line, report_date):
     for match in _DATE_ANYWHERE.finditer(line):
-        iso = _iso_date(*match.groups())
+        iso = _iso_date(*match.groups(), report_date)
         if iso:
             return iso
     return None
+
+
+def _fold(token):
+    """Türkçe harf katlama: İ->i, I->ı, sonra küçük harf."""
+    return token.replace("İ", "i").replace("I", "ı").lower()
 
 
 def _lines(text):
@@ -55,9 +63,14 @@ def _lines(text):
 
 
 def _split_answer(line):
-    match = _ANSWER_END.match(line)
-    if match and match.group("sol"):
-        return match.group("sol"), match.group("sag")
+    """Doğrusal: sondaki noktalamayı at, son sözcük cevap kümesindeyse sağ hücreye ayır."""
+    text = line.rstrip(" \t.,;:")
+    if text and text[-1] in _MARKS:
+        sol = text[:-1].rstrip()
+        return (sol, text[-1]) if sol else (line, "")
+    parts = text.rsplit(maxsplit=1)
+    if len(parts) == 2 and _fold(parts[1]) in _ANSWERS:
+        return parts[0].rstrip(), parts[1]
     return line, ""
 
 
@@ -65,7 +78,7 @@ def _clinical_rows(lines, report_date):
     rows = []
     current = None
     for line in lines:
-        iso, rest = _leading_date(line)
+        iso, rest = _leading_date(line, report_date)
         if iso:
             current = {"sol": [rest] if rest else [], "sag": "", "tarih": iso}
             rows.append(current)
@@ -88,7 +101,7 @@ def page_rows(text, form_code, report_date):
     rows = []
     for line in lines:
         sol, sag = _split_answer(line)
-        rows.append({"sol": sol, "sag": sag, "tarih": _any_date(line)})
+        rows.append({"sol": sol, "sag": sag, "tarih": _any_date(line, report_date)})
     return rows
 
 

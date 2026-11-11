@@ -57,3 +57,27 @@ def test_tur_onerisi_govdeden_ve_bulunamadi():
     assert suggest_form_code([text]) == {"form_kodu": "RH.FR.004", "kaynak": "govde_kelime"}
     assert suggest_form_code(["Epikriz ..."]) == {"form_kodu": "DIGER", "kaynak": "bulunamadi"}
     assert suggest_form_code(["RH.FR.007"]) == {"form_kodu": "DIGER", "kaynak": "bulunamadi"}
+
+
+def test_sondaki_noktalama_ve_buyuk_i():
+    assert page_rows("Soru HAYIR.", None, "2026-11-11")[0]["sag"] == "HAYIR"
+    r = page_rows("Soru: Evet,", None, "2026-11-11")[0]
+    assert (r["sol"], r["sag"]) == ("Soru:", "Evet")
+    for word in ("HAYİR", "Hayır", "hayir"):
+        assert page_rows(f"Soru {word}", None, "2026-11-11")[0]["sag"] == word
+
+
+def test_uzun_satir_hizli_ve_bolunmez():
+    import time
+    line = ("ab " * 6000) + " " * 2000
+    start = time.perf_counter()
+    rows = page_rows(line, None, "2026-11-11")
+    assert time.perf_counter() - start < 0.5
+    assert rows[0]["sag"] == ""
+
+
+def test_tarih_araligi_ve_yil_hanesi():
+    rd = "2026-11-11"
+    for text in ("12.03.202 Lustral", "12.03.2030 x", "01.01.1969 x"):
+        assert page_rows(text, "RH.FR.005", rd)[0]["tarih"] == rd
+    assert page_rows("12.03.24 x", "RH.FR.005", rd)[0]["tarih"] == "2024-03-12"
