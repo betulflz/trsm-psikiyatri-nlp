@@ -132,9 +132,11 @@ def test_govde_hasta_bilgi_etiketleri():
     assert body == {(pdf_key("a"), 1): "RH.FR.002"}
 
 
-def test_govde_kilo():
-    body = _body({3: [("165", "72,5"), ("166", "73")]})
-    assert body == {(pdf_key("a"), 3): "RH.FR.003"}
+def test_govde_003_verilmez_ilac_dozu_boy_kilo_sanilmaz():
+    # Gerçek veride gövdeyle 003 verilen 381 sayfanın yalnızca 6'sı 003'tü; sayılar çoğunlukla
+    # mg dozuydu (1928 mg, 24 kg). Boy/kilo tablosu gövdeden güvenilir ayırt edilemez -> belirsiz.
+    assert _body({3: [("Lustral 150 mg", "100 mg ye indirildi"), ("Risperdal 120 mg", "50 mg")]}) == {}
+    assert _body({3: [("165", "72,5"), ("166", "73")]}) == {}
 
 
 def test_govde_ev_ziyareti_bakim_plani_psikoegitim():

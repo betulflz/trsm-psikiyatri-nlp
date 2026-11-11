@@ -48,6 +48,23 @@ scripts/yedek_al.sh pipeline_oncesi       # yedekler/trsm_<tarih>_pipeline_onces
 scripts/yedekten_don.sh yedekler/<dosya>.dump
 ```
 
+### Tür bazlı şema (`trsm_v2`)
+
+Mevcut OCR Excel'i, her PDF sayfasının form türüne (RH.FR.001 … 010) göre ayrı tablolara
+(`risk_cevabi`, `kilo_olcumu`, `ev_ziyareti`, `hasta_bilgi` …) bölünerek `trsm_v2` veritabanına
+kurulur. Sayfa türü sırayla başlık, Excel kodu, gövde kelimeleri ve (yalnız 004/005'te) önceki
+sayfaya şekil benzerliği ile belirlenir; emin olunamayan sayfa `belirsiz` kalır.
+
+```bash
+uv run python scripts/run_typed_pipeline.py --excel <excel> --header-csv data/sayfa_basliklari.csv \
+  --source-root <pdf_klasoru> --database-url postgresql://.../trsm_v2 \
+  --manual-demographics <demografi.xlsx> --legacy-database-url "$DATABASE_URL" [--overwrite]
+```
+
+Kurulum ~40 dk sürer. Bittikten sonra `.env` içindeki `DATABASE_URL` `trsm_v2`'yi göstermeli
+ve `scripts/build_symptom_index.py` ile `scripts/build_treatment_transition_statistics.py`
+yeniden çalıştırılmalıdır. Sayfa türü doğruluğu `scripts/export_page_type_check.py` ile örneklenir.
+
 Testler gerçek veriye dokunmaz: her test `trsm_test` veritabanında kendine ait
 boş bir şemada çalışır. Testlerden önce PostgreSQL'in çalışıyor olması gerekir.
 

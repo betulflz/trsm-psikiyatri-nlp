@@ -313,7 +313,8 @@ def test_basliksiz_sayfa_govdeden_tur_alir(tmp_path):
         """SELECT bs.sayfa_no, b.form_kodu || '|' || bs.tur_kaynagi FROM belge_sayfa bs
            JOIN belge b ON b.id = bs.belge_id""").fetchall())
     assert got[2] == "RH.FR.004|govde_kelime"
-    assert got[3] == "RH.FR.004|onceki_sayfa"  # tek etiket imza sayılmaz; 004 (devam eden tür) sürer
+    # Tek etiket imza sayılmaz. Devam kuralı eğitilemeyecek kadar az çift var -> tahmin yok.
+    assert got[3] is None or got[3].endswith("|belirsiz")
 
 
 def test_cikarimla_bulunan_002_demografiyi_yazmaz(tmp_path):

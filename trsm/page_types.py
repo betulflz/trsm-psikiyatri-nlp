@@ -19,7 +19,6 @@ from trsm.form_parsing import (
     normalize_label,
     parse_patient_info,
     parse_risk_rows,
-    parse_weight_rows,
 )
 
 VALID_CODES = frozenset({
@@ -102,9 +101,9 @@ def _page_body_code(rows):
                             "kimlerle_yasiyor", "oyku", "tani") if info[f]]
     if len(labelled) >= 3:
         signatures.add("RH.FR.002")
-    both = [r for r in parse_weight_rows(rows, []) if r["boy_cm"] and r["kilo_kg"]]
-    if len(both) >= 2:
-        signatures.add("RH.FR.003")
+    # RH.FR.003 (boy/kilo) bilerek yok: sayı aralığı imzası ilaç dozlarını (mg) boy/kilo sanıyordu
+    # (381 sayfadan yalnız 6'sı gerçekten 003). Birim arayan sürüm de gerçek sayfaların ~%14'ünü
+    # yakaladı. 003 yalnız başlık/Excel kodundan gelir.
     return next(iter(signatures)) if len(signatures) == 1 else None
 
 
@@ -127,10 +126,11 @@ def body_page_codes(df, only=None):
     return codes
 
 
-def resolve_page_types(header, excel, body=None):
+def resolve_page_types(header, excel, body=None, continues=None):
     """{(pdf_key, sayfa): (kod | None, tur_kaynagi)} üretir.
 
     Öncelik: başlık > Excel kodu > gövde kelimeleri > önceki sayfa (yalnız CARRY_TYPES) > belirsiz.
+    `continues(pdf_key, sayfa) -> bool` verilirse önceki sayfanın türü yalnız o "evet" derse taşınır.
     """
     body = body or {}
     pages_by_pdf = defaultdict(set)
@@ -146,7 +146,7 @@ def resolve_page_types(header, excel, body=None):
                 resolved = (excel[(key, page)], "excel_kod")
             elif body.get((key, page)):
                 resolved = (body[(key, page)], "govde_kelime")
-            elif previous in CARRY_TYPES:
+            elif previous in CARRY_TYPES and (continues is None or continues(key, page)):
                 resolved = (previous, "onceki_sayfa")
             else:
                 resolved = (None, "belirsiz")

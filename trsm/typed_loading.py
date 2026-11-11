@@ -101,7 +101,14 @@ def load_typed_database(conn, df, header_codes, source_roots):
         (pdf_key(d), int(p)) for d, p in zip(df["Dosya"], df["Sayfa"])
         if not header_codes.get((pdf_key(d), int(p))) and (pdf_key(d), int(p)) not in excel_codes
     }
-    page_types = resolve_page_types(header_codes, excel_codes, body_page_codes(df, only=pending))
+    # Başlığı okunamayan sayfaya önceki sayfanın türü TAŞINMAZ (proje sahibinin kararı, 11.11.2026):
+    # son kontrolde bu sayfaların 3/10'u form olmayan rapordu. Sayfa `belirsiz` kalır ama ham
+    # satırları `ham_satir`de durur, sonradan gözden geçirilebilir. (Şekil benzerliği modeli
+    # trsm/page_continuation.py'de hazır; gözden geçirme aracı için saklandı.)
+    page_types = resolve_page_types(
+        header_codes, excel_codes, body_page_codes(df, only=pending),
+        continues=lambda key, page: False,
+    )
 
     report_counts = defaultdict(int)
     # PDF → sayfa → satırlar (Excel sırası korunur).
