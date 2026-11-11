@@ -141,3 +141,39 @@ TRSM_HOST=0.0.0.0 uv run python demo_server.py
 ```
 
 Mobil uygulama `mobile/` klasöründedir; ayrıntılar `mobile/README.md`.
+
+### Yeni rapor akışı (tür bazlı kayıt)
+
+Mobilde "Yeni rapor" ekranı üç adımdır:
+
+1. **Hasta:** listeden seçilir ya da ad-soyad, doğum tarihi ve cinsiyetle yeni hasta kaydedilir.
+   Aynı ad ve doğum tarihiyle hasta varsa uyarı gelir ("Onu seç" / "Yine de yeni ekle").
+2. **Sayfalar:** bir formun sayfaları arka arkaya çekilir, her biri telefonda karartılır ve
+   sunucuda Qwen ile okunur. Bütün sayfalar tek rapor (tek `belge`) olur.
+3. **Tür ve onay:** sistem türü önerir (metindeki `RH.FR.xxx` kodu, yoksa gövde kelimeleri, yoksa
+   "Diğer belge"). Doktor türü değiştirebilir, metni düzeltir, rapor tarihini seçer, kimlik
+   onayını işaretler ve kaydeder.
+
+Kayıt Excel kurulumuyla aynı tablolara aynı kurallarla, tek işlemde yazılır: `belge`
+(`kaynak = 'mobil'`, önerilen ve seçilen tür ayrı), `belge_sayfa`, `ham_satir`, türün tablosu;
+RH.FR.005 ve RH.FR.001'de ayrıca `ziyaret`, `ilac_kullanimi`, `semptom_kaydi`. Metin kayıttan önce
+sunucuda yeniden temizlenir; hastanın kendi adı metinde geçerse maskelenir. Kimlik yalnız `hasta`
+tablosunda durur. Aynı `istek_kimligi` ile ikinci istek yeni belge açmaz.
+Hastanın dosyasında raporlar tür başlığıyla ("RH.FR.001 — Bakım Planı – Değerlendirme") listelenir.
+
+Uç noktalar (`/api/m`, doktor ve hemşire):
+
+| Uç nokta | İş |
+|---|---|
+| `POST /hastalar` | Hasta oluştur (409: aynı hasta var, `hasta_id` döner) |
+| `POST /rapor/ocr`, `GET /rapor/ocr/<is_id>` | Sayfa başına OCR (değişmedi) |
+| `POST /rapor/tur-onerisi` | Sayfa metinlerinden tür önerisi |
+| `POST /raporlar` | Raporu kaydet |
+| `GET /hastalar/<id>/belgeler`, `GET /belgeler/<id>` | Hastanın raporları ve bir raporun metni |
+
+Eski `POST /kayit/anonim` kaldırıldı. Yeni semptomlar `build_symptom_index.py` yeniden
+çalıştırılana kadar benzerlik aramasına girmez. `run_typed_pipeline.py --overwrite` mobil kayıtları
+yeni veritabanına taşır.
+
+> **Gerçek hastayla kullanmadan önce danışman ve etik kurul onayı gerekir.** Bu akışta hasta
+> ad-soyad ve doğum tarihiyle sunucuda tutulur.
