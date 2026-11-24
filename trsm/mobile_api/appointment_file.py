@@ -8,6 +8,7 @@ Veritabanına dokunmaz.
 import csv
 import io
 import re
+import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -16,6 +17,8 @@ from trsm.mobile_api.patients import _fold_name
 MAX_BYTES = 5 * 1024 * 1024
 MAX_DATA_ROWS = 5000
 MAX_RAW_ROWS = 20_000
+MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_ZIP_MEMBERS = 200
 HEADER_SCAN_ROWS = 15
 _EXCEL_EPOCH = date(1899, 12, 30)
 _ASCII = str.maketrans("ğöüşç", "gousc")
@@ -39,10 +42,13 @@ _YMD = re.compile(rf"(\d{{4}})-(\d{{1,2}})-(\d{{1,2}}){_DATE_TIME}")
 
 
 class AppointmentFileError(Exception):
-    def __init__(self, code, message, adaylar=None):
+    """`adaylar` yalnız tanınan başlık etiketleridir, `eksik` bulunamayan zorunlu alanlar; ham hücre değeri taşımaz."""
+
+    def __init__(self, code, message, adaylar=None, eksik=None):
         super().__init__(message)
         self.code = code
         self.adaylar = adaylar or []
+        self.eksik = eksik or []
 
 
 @dataclass(frozen=True)
@@ -108,12 +114,31 @@ def _read_csv_rows(data):
     delimiter = max((";", ",", "\t"), key=head.count)
     if not head.count(delimiter):
         delimiter = ";"
-    return [row for row in csv.reader(io.StringIO(text), delimiter=delimiter)][:MAX_RAW_ROWS + 1]
+    rows = []
+    try:
+        for row in csv.reader(io.StringIO(text), delimiter=delimiter):
+            rows.append(row)
+            if len(rows) > MAX_RAW_ROWS:
+                raise AppointmentFileError("dosya_buyuk", f"Dosya en fazla {MAX_DATA_ROWS} satır olabilir.")
+    except csv.Error as exc:
+        raise AppointmentFileError("dosya_gecersiz", "CSV dosyası okunamadı.") from exc
+    return rows
+
+
+def _check_zip(data):
+    """Sıkıştırılmış boyut sınırı zip bombasını durdurmaz; açılmış boyutu ve üye sayısını denetler."""
+    try:
+        members = zipfile.ZipFile(io.BytesIO(data)).infolist()
+    except zipfile.BadZipFile as exc:
+        raise AppointmentFileError("dosya_gecersiz", "Excel dosyası okunamadı.") from exc
+    if len(members) > MAX_ZIP_MEMBERS or sum(m.file_size for m in members) > MAX_UNCOMPRESSED_BYTES:
+        raise AppointmentFileError("dosya_buyuk", "Excel dosyası çok büyük.")
 
 
 def _read_xlsx_rows(data):
     from openpyxl import load_workbook
 
+    _check_zip(data)
     try:
         workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         rows = []
@@ -137,7 +162,7 @@ def _text(value):
 
 
 def _find_header(rows):
-    candidates = []
+    best_labels, best_missing = [], ["ad_soyad", "doktor"]
     for position, row in enumerate(rows[:HEADER_SCAN_ROWS]):
         mapping, labels = {}, {}
         for column, value in enumerate(row):
@@ -149,12 +174,15 @@ def _find_header(rows):
                     mapping[name] = column
                     labels[name] = _text(value)
                     break
-        if "doktor" in mapping and ("ad_soyad" in mapping or ("ad" in mapping and "soyad" in mapping)):
+        has_name = "ad_soyad" in mapping or ("ad" in mapping and "soyad" in mapping)
+        if "doktor" in mapping and has_name:
             return position, mapping, labels
-        candidates.append([_text(v) for v in row if _text(v)])
+        if len(labels) > len(best_labels):
+            best_labels = list(labels.values())
+            best_missing = [n for n, ok in (("ad_soyad", has_name), ("doktor", "doktor" in mapping)) if not ok]
     raise AppointmentFileError(
         "baslik_bulunamadi", "Hasta adı ve doktor sütunu bulunamadı. Şablon dosyasını kullanın.",
-        [c for c in candidates if c],
+        best_labels, best_missing,
     )
 
 

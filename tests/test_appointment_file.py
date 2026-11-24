@@ -93,7 +93,14 @@ def test_zorunlu_sutun_yoksa_baslik_bulunamadi():
     with pytest.raises(AppointmentFileError) as exc:
         parse_appointment_file(_csv("Hasta Adı;Tarih\nDeneme Örnekoğlu;24.11.2026"), "r.csv")
     assert exc.value.code == "baslik_bulunamadi"
-    assert ["Hasta Adı", "Tarih"] in exc.value.adaylar
+    assert exc.value.adaylar == ["Hasta Adı", "Tarih"] and exc.value.eksik == ["doktor"]
+
+
+def test_baslik_bulunamazsa_hucre_degeri_hata_nesnesine_girmez():
+    # Başlıksız dosyada ilk satır veridir; hata nesnesi ham hücre değeri taşımamalı.
+    with pytest.raises(AppointmentFileError) as exc:
+        parse_appointment_file(_csv("Deneme Örnekoğlu;12345678901;Demo Doktor"), "r.csv")
+    assert "Deneme" not in repr(exc.value.adaylar) and "12345678901" not in repr(exc.value.adaylar)
 
 
 def test_bos_ve_hatali_tarih_sayilir():
@@ -123,3 +130,26 @@ def test_bilinmeyen_uzanti_ve_bozuk_xlsx():
 def test_sablon_kendi_okuyucusundan_gecer():
     assert len(parse_appointment_file(template_csv(), "s.csv").rows) == 3
     assert len(parse_appointment_file(template_xlsx(), "s.xlsx").rows) == 3
+
+
+def test_zip_bombasi_xlsx_reddedilir():
+    import zipfile
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("xl/buyuk.xml", b"\0" * (60 * 1024 * 1024))
+    assert len(buffer.getvalue()) < 5 * 1024 * 1024  # sıkıştırılmış boyut sınırı geçer
+    with pytest.raises(AppointmentFileError) as exc:
+        parse_appointment_file(buffer.getvalue(), "r.xlsx")
+    assert exc.value.code == "dosya_buyuk"
+
+
+def test_csv_asiri_buyuk_alan_dosya_gecersiz():
+    with pytest.raises(AppointmentFileError) as exc:
+        parse_appointment_file(_csv("Hasta Adı;Hekim\n" + "x" * 200_000 + ";Demo Doktor"), "r.csv")
+    assert exc.value.code == "dosya_gecersiz"
+
+
+def test_csv_ham_satir_siniri():
+    with pytest.raises(AppointmentFileError) as exc:
+        parse_appointment_file(_csv("a;b\n" * 20_001), "r.csv")
+    assert exc.value.code == "dosya_buyuk"
