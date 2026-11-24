@@ -18,7 +18,7 @@ export function KullanicilarEkrani() {
     <Screen refreshing={query.isRefetching} onRefresh={() => query.refetch()}>
       <Text variant="title">Kullanıcılar</Text>
       <Text variant="bodySmall" color="inkMuted">
-        Aşama 1'de hesaplar sunucudaki seed scriptiyle oluşturulur; buradan düzenlenmez.
+        Doktorun randevu listesindeki adını eşleyin veya kullanıcının bütün oturumlarını kapatın.
       </Text>
       {query.isError ? (
         <ErrorState error={query.error} onRetry={() => query.refetch()} />

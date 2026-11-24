@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { RandevuEkrani } from '../RandevuEkrani';
+import { ApiError } from '@/api/errors';
 const mockUpload = jest.fn();
 jest.mock('@/auth/AuthProvider', () => ({ useAuth: () => ({ client: { upload: mockUpload, get: jest.fn(async () => ({ hastalar: [], doktorlar: [] })), put: jest.fn(), post: jest.fn() } }) }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: 'file:///fake.csv', name: 'fake.csv', mimeType: 'text/csv' }] })) }));
@@ -11,4 +12,10 @@ it('yükleme özetini ve elle inceleme uyarısını gösterir', async () => {
   await waitFor(() => expect(screen.getByText('3 randevu eklendi')).toBeTruthy());
   expect(screen.getByText('1 satırda doktor tanınmadı')).toBeTruthy();
   expect(screen.getByText('1 ad için elle inceleme gerekli')).toBeTruthy();
+});
+
+it('başlık eşleşmezse tanınan başlıkları ve eksikleri gösterir', async () => {
+  mockUpload.mockRejectedValue(new ApiError('istek', 400, '', 'baslik_bulunamadi', undefined, { adaylar: ['Tarih', 'Ad'], eksik: ['doktor'] }));
+  const screen = render(<RandevuEkrani />); fireEvent.press(screen.getByText('Dosya seç ve yükle'));
+  await waitFor(() => expect(screen.getByText('Tanınan başlıklar: Tarih, Ad; Eksik: doktor')).toBeTruthy());
 });
