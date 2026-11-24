@@ -1,7 +1,7 @@
 """Psikord mobil uygulamasının /api/m uç noktaları."""
 import time
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Blueprint, Response, current_app, g, jsonify, request
@@ -16,9 +16,12 @@ from trsm.mobile_api.appointment_file import (
     template_csv, template_xlsx,
 )
 from trsm.mobile_api.assignment import (
-    apply_appointment, assign, can_view_patient, doctor_name, own_patient_ids, store_appointments, unassigned_patient_ids,
+    apply_appointment, assign, can_view_patient, current_doctor, doctor_name, own_patient_ids, store_appointments, unassigned_patient_ids,
 )
 from trsm.mobile_api.errors import RecordError
+from trsm.mobile_api.nurse_access import (
+    SearchLimiter, accessible_patient_ids, close_all, find_exact, grant, mask_display_name,
+)
 from trsm.mobile_api.ocr import MAX_IMAGE_BYTES, OcrError, OcrQueue, parse_crop
 from trsm.mobile_api.audit import log_action, now_iso
 from trsm.mobile_api.auth import TOKEN_MAX_AGE_HEMSIRE, issue_token, make_serializer, read_token
@@ -71,13 +74,14 @@ def clinic_today(now=None):
 
 
 def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90, today=clinic_today,
-                            status_extra=lambda: {}, ocr_queue=None, login_limiter=None):
+                            status_extra=lambda: {}, ocr_queue=None, login_limiter=None, search_limiter=None):
     serializer = make_serializer(secret_key)
     with closing(get_connection(database_url)) as conn:
         create_schema(conn)
     bp = Blueprint("mobile_api", __name__, url_prefix="/api/m")
     ocr_jobs = ocr_queue or OcrQueue()
     limiter = login_limiter or LoginLimiter()
+    finder_limit = search_limiter or SearchLimiter()
 
     def connect():
         return closing(get_connection(database_url))
@@ -110,8 +114,7 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
 
     def close_nurse_access(conn, user):
         if user["rol"] == "hemsire":
-            now = now_iso()
-            conn.execute("UPDATE hemsire_erisim SET bitis = %s WHERE hemsire_id = %s AND bitis > %s", (now, user["id"], now))
+            close_all(conn, user["id"], datetime.now(timezone.utc))
 
     @bp.get("/saglik")
     def health():
@@ -186,14 +189,12 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         try:
             body = request.get_json(silent=True)
             with connect() as conn:
-                created = create_patient(conn, body if isinstance(body, dict) else {}, today())
-                apply_appointment(conn, created["id"], g.mobil_kullanici, today())
-                conn.commit()
+                created = create_patient(conn, body if isinstance(body, dict) else {}, today(), actor=g.mobil_kullanici)
                 return jsonify(created), 201
         except RecordError as exc:
             if exc.code == "hasta_var":
                 response, status = _error(409, exc.code, str(exc))
-                return jsonify({**response.get_json(), "hasta_id": exc.hasta_id}), status
+                return jsonify({**response.get_json(), "hasta_id": exc.hasta_id, **exc.extra}), status
             return _error(400, exc.code, str(exc))
         except RequestEntityTooLarge:
             return _error(413, "istek_buyuk", "Gönderilen bilgi çok büyük.")
@@ -266,9 +267,46 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     def patients():
         user = g.mobil_kullanici
         with connect() as conn:
-            # Doktor yalnız kendi hastalarını görür; hemşirenin penceresi Task 7'de gelir (şimdilik boş).
-            own = own_patient_ids(conn, user["id"]) if user["rol"] == "doktor" else set()
-            return jsonify({"hastalar": queries.list_patients(conn, today(), only_ids=own)})
+            if user["rol"] == "doktor":
+                return jsonify({"hastalar": queries.list_patients(conn, today(), only_ids=own_patient_ids(conn, user["id"]))})
+            # Hemşire: yalnız erişim penceresindeki hastalar; gizli ad, klinik alan yok.
+            window = set(accessible_patient_ids(conn, user["id"], datetime.now(timezone.utc)))
+            listed = queries.list_patients(conn, today(), only_ids=window)
+        return jsonify({"hastalar": [
+            {"id": p["id"], "ad": mask_display_name(p["ad"]), "cinsiyet": p["cinsiyet"], "yas": p["yas"]} for p in listed
+        ]})
+
+    @bp.post("/hastalar/bul")
+    @requires("hemsire")
+    def find_patient():
+        user = g.mobil_kullanici
+        if not finder_limit.allow(user["id"], time.monotonic()):
+            return _error(429, "arama_siniri", "Çok fazla arama yaptınız. Birkaç dakika sonra tekrar deneyin.")
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        name = body.get("ad_soyad") if isinstance(body.get("ad_soyad"), str) else ""
+        raw = body.get("dogum_tarihi")
+        try:
+            birth = date.fromisoformat(raw) if isinstance(raw, str) else None
+        except ValueError:
+            birth = None
+        with connect() as conn:
+            hasta_id = find_exact(conn, name, birth) if birth is not None else None
+            # Aranan ad iz kaydına yazılmaz; yalnız sonuç.
+            log_action(conn, user["id"], "hasta_bul", hasta_id, {"bulundu": hasta_id is not None})
+            if hasta_id is None:
+                conn.commit()
+                return jsonify({"bulundu": False})
+            grant(conn, user["id"], hasta_id, "tam_eslesme", datetime.now(timezone.utc))
+            doktor_id = apply_appointment(conn, hasta_id, user, today())
+            ad_soyad, dosya_adi, cinsiyet, dogum = conn.execute(
+                "SELECT ad_soyad, dosya_adi, cinsiyet, dogum_tarihi FROM hasta WHERE id = %s", (hasta_id,)
+            ).fetchone()
+            conn.commit()
+            return jsonify({"bulundu": True, "hasta": {
+                "id": hasta_id, "ad": mask_display_name(ad_soyad or dosya_adi), "cinsiyet": cinsiyet,
+                "yas": queries.compute_age(queries.parse_birth_date(dogum), today()), "doktor": doctor_name(conn, doktor_id),
+            }})
 
     @bp.get("/hastalar/<int:patient_id>")
     @requires("doktor")
