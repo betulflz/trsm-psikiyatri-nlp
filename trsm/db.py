@@ -54,6 +54,7 @@ def table_columns(conn, table):
 
 
 SCHEMA_TABLES = (
+    "islem_kaydi", "bekleyen_rapor", "hemsire_erisim", "hasta_doktor", "randevu",
     "hasta_takip_notu", "bakim_plani_satiri", "hasta_bilgi", "risk_cevabi",
     "kilo_olcumu", "ev_ziyareti", "psikoegitim", "risk_sorusu", "ham_satir",
     "belge_sayfa", "belge", "form_turu",

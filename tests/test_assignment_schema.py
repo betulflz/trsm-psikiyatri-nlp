@@ -76,3 +76,18 @@ def test_sema_iki_kez_uygulanabilir():
         conn.commit()
         create_schema(conn)
         assert conn.execute("SELECT oturum_surumu FROM kullanici WHERE id = %s", (doctor,)).fetchone()[0] == 0
+
+
+def test_drop_schema_atama_tablolarini_da_siler_ve_yeniden_kurar():
+    from trsm.db import drop_schema
+    with fresh_connection() as conn:
+        create_schema(conn)
+        drop_schema(conn)
+        for table in ("randevu", "hasta_doktor", "hemsire_erisim", "bekleyen_rapor", "islem_kaydi"):
+            assert not table_exists(conn, table), table
+        create_schema(conn)
+        fk_tables = {row[0] for row in conn.execute(
+            """SELECT conrelid::regclass::text FROM pg_constraint
+               WHERE contype = 'f' AND conrelid::regclass::text IN ('hasta_doktor', 'hemsire_erisim', 'bekleyen_rapor')"""
+        )}
+        assert fk_tables == {"hasta_doktor", "hemsire_erisim", "bekleyen_rapor"}
