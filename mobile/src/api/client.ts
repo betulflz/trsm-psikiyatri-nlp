@@ -3,6 +3,7 @@ import { ApiError, kindForStatus } from './errors';
 export type ApiClient = {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
+  put<T>(path: string, body: unknown): Promise<T>;
   upload<T>(path: string, body: FormData): Promise<T>;
 };
 
@@ -23,7 +24,7 @@ export function createApiClient({
   fetchImpl = fetch,
   timeoutMs = 10_000,
 }: Options): ApiClient {
-  async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, upload = false): Promise<T> {
+  async function request<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, upload = false): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), upload ? 65_000 : timeoutMs);
     const token = getToken();
@@ -54,7 +55,7 @@ export function createApiClient({
     if (response.ok) return payload as T;
     const data = (payload ?? {}) as { hata?: string; kod?: string; hasta_id?: unknown };
     const hastaId = typeof data.hasta_id === 'number' && Number.isSafeInteger(data.hasta_id) && data.hasta_id > 0 ? data.hasta_id : undefined;
-    const error = new ApiError(kindForStatus(response.status), response.status, data.hata ?? '', data.kod, hastaId);
+    const error = new ApiError(kindForStatus(response.status), response.status, data.hata ?? '', data.kod, hastaId, payload as Record<string, unknown>);
     if (error.kind === 'yetkisiz' && path !== LOGIN_PATH) onUnauthorized();
     throw error;
   }
@@ -62,6 +63,7 @@ export function createApiClient({
   return {
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body),
+    put: (path, body) => request('PUT', path, body),
     upload: (path, body) => request('POST', path, body, true),
   };
 }

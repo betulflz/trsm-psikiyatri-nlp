@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useAuth } from '@/auth/AuthProvider';
-import type { RaporSonucu, TurOnerisi } from '@/api/types';
+import type { BekleyenSonuc, RaporSonucu, TurOnerisi } from '@/api/types';
 import { maskTcKimlik } from '@/lib/tcKimlik';
 import { prefs, type DraftPatient } from '@/storage/prefs';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -44,6 +44,7 @@ export function YeniHastaEkrani() {
   const [oneri, setOneri] = useState<TurOnerisi | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const [saved, setSaved] = useState<RaporSonucu | null>(null);
+  const [pending, setPending] = useState<BekleyenSonuc | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
   // Tekrar korumasının anahtarı: rapor başına bir kez; yalnız yeni raporda ya da sayfalar değişince yenilenir.
   const [istekKimligi, setIstekKimligi] = useState(newRequestId);
@@ -122,6 +123,7 @@ export function YeniHastaEkrani() {
     setOcr({});
     setOneri(null);
     setSaved(null);
+    setPending(null);
     setDraftSaved(false);
     crops.current = {};
     setIstekKimligi(newRequestId());
@@ -129,7 +131,7 @@ export function YeniHastaEkrani() {
   }
 
   const altBaslik =
-    adim === 'bitti' ? (saved ? 'Rapor sunucuya kaydedildi' : 'Taslak kaydedildi') : `${BASLIK[adim]}${hasta && adim !== 'hasta' ? ` · ${hasta.ad}` : ''}`;
+    adim === 'bitti' ? (saved ? 'Rapor sunucuya kaydedildi' : pending ? 'Doktor onayı bekleniyor' : 'Taslak kaydedildi') : `${BASLIK[adim]}${hasta && adim !== 'hasta' ? ` · ${hasta.ad}` : ''}`;
 
   return (
     <Screen>
@@ -151,7 +153,7 @@ export function YeniHastaEkrani() {
 
       {adim === 'hasta' && (
         <Animated.View entering={FadeInDown.duration(350)}>
-          <HastaSecAdimi client={client} onSelect={(h) => { setHasta(h); setAdim('sayfalar'); }} />
+          <HastaSecAdimi client={client} rol={user?.rol} doktorAdi={user?.ad_soyad} onSelect={(h) => { setHasta(h); setAdim('sayfalar'); }} />
         </Animated.View>
       )}
       {adim === 'sayfalar' && (
@@ -184,6 +186,7 @@ export function YeniHastaEkrani() {
             onOpenFile={() => router.push(`/dosya/${hasta.id}`)}
             onEditText={(index, metin) => editText(pages[index], metin)}
             onSaved={(result) => { setSaved(result); setAdim('bitti'); }}
+            onPending={(result) => { setPending(result); setSaved(null); setDraftSaved(false); setAdim('bitti'); }}
             onBack={() => setAdim('sayfalar')}
           />
         </Animated.View>
@@ -215,6 +218,15 @@ export function YeniHastaEkrani() {
             Fotoğraflar ve okunabilen metinler bu cihazda saklandı. Rapor henüz sunucuya eklenmedi.
           </Text>
           <Button title="Yeni rapor başlat" onPress={reset} />
+        </View>
+      )}
+      {adim === 'bitti' && pending && (
+        <View style={{ gap: 18, paddingVertical: 20 }}>
+          <Stamp title="RAPOR GÖNDERİLDİ" subtitle="DOKTOR ONAYI BEKLENİYOR" />
+          <Text variant="bodySmall" color="inkMuted" style={{ textAlign: 'center' }}>
+            {pending.doktor ? `Rapor Dr. ${pending.doktor}'un onayına gönderildi.` : 'Rapor gönderildi; doktor atanınca iletilecek.'}
+          </Text>
+          <Button title="Yeni rapor başlat" variant="ghost" onPress={reset} />
         </View>
       )}
 

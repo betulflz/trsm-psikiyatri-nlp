@@ -1,7 +1,7 @@
 import type { Rol } from '@/lib/roleTabs';
 import type { Highlight } from '@/lib/ocrSegments';
 
-export type Kullanici = { id: number; kullanici_adi: string; ad_soyad: string; rol: Rol; google_bagli: boolean };
+export type Kullanici = { id: number; kullanici_adi: string; ad_soyad: string; rol: Rol; google_bagli: boolean; randevu_adi?: string | null };
 export type GirisYaniti = { token: string; kullanici: Kullanici };
 
 export type Ozet = {
@@ -69,6 +69,10 @@ export type RaporSonucu = {
   kayit_oncesi_temizlenen: Record<string, number>;
   tekrar: boolean;
 };
+export type BekleyenSonuc = { durum: 'bekliyor'; bekleyen_id: number; doktor: string | null };
+export type RaporKayitSonucu = RaporSonucu | BekleyenSonuc;
+export type GonderilenRapor = { id: number; hasta_adi: string; form_kodu: string; durum: 'bekliyor' | 'onaylandi' | 'reddedildi'; gonderme_zamani: string };
+export type BekleyenRapor = { id: number; hasta_id: number; hasta_adi: string; form_kodu: string; form_adi: string | null; rapor_tarihi: string; sayfa_sayisi: number; sayfalar: string[]; onerilen_form_kodu: string | null; durum: string; gonderen?: string; gonderme_zamani?: string };
 export type BelgeOzeti = {
   id: number;
   form_kodu: string | null;

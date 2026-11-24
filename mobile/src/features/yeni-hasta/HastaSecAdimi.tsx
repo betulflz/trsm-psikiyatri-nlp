@@ -10,15 +10,17 @@ import { radius } from '@/theme/tokens';
 import { Button, FormField, Text } from '@/ui';
 import { validateKimlik, type KimlikForm } from './dogrulama';
 import { KimlikAdimi } from './KimlikAdimi';
+import { HastaBulFormu } from './HastaBulFormu';
+import type { Rol } from '@/lib/roleTabs';
 
 export type SeciliHasta = { id: number; ad: string };
 
 const EMPTY: KimlikForm = { adSoyad: '', cinsiyet: null, dogumTarihi: null, tcKimlik: '' };
 const MAX_SONUC = 20;
 
-type Props = { client: ApiClient; onSelect: (hasta: SeciliHasta) => void };
+type Props = { client: ApiClient; onSelect: (hasta: SeciliHasta) => void; rol?: Rol; doktorAdi?: string };
 
-export function HastaSecAdimi({ client, onSelect }: Props) {
+export function HastaSecAdimi({ client, onSelect, rol, doktorAdi }: Props) {
   const { colors } = useTheme();
   const hastalar = useHastalar();
   const [query, setQuery] = useState('');
@@ -28,6 +30,14 @@ export function HastaSecAdimi({ client, onSelect }: Props) {
   const [saving, setSaving] = useState(false);
   const matches = (hastalar.data ?? []).filter((h) => !query.trim() || matchesQuery(h.ad, query)).slice(0, MAX_SONUC);
 
+  if (rol === 'hemsire' && !creating) {
+    return <View style={{ gap: 14 }}><HastaBulFormu client={client} onSelect={onSelect} />
+      <Text variant="label" color="inkMuted">Bugün açtıklarım</Text>
+      {matches.map((h) => <Pressable key={h.id} onPress={() => onSelect({ id: h.id, ad: h.ad })}><Text variant="body">{h.ad}</Text></Pressable>)}
+      <Button title="+ Yeni hasta kaydet" variant="deep" onPress={() => { setForm(EMPTY); setCreating(true); }} />
+    </View>;
+  }
+
   async function create(yineDeEkle = false) {
     const found = validateKimlik(form, new Date());
     if (!form.dogumTarihi) found.dogumTarihi = 'Doğum tarihi gerekli.';
@@ -36,10 +46,14 @@ export function HastaSecAdimi({ client, onSelect }: Props) {
     if (Object.keys(found).length > 0 || saving) return;
     setSaving(true);
     try {
-      const hasta = await client.post<{ id: number; ad: string }>('/api/m/hastalar', {
+      const hasta = await client.post<{ id: number; ad: string; doktor?: string | null }>('/api/m/hastalar', {
         ad_soyad: form.adSoyad.trim(), dogum_tarihi: form.dogumTarihi, cinsiyet: form.cinsiyet, yine_de_ekle: yineDeEkle,
       });
       void hastalar.refetch();
+      if (rol === 'doktor' && hasta.doktor && doktorAdi && hasta.doktor !== doktorAdi) {
+        Alert.alert('Randevu başka doktorda', `Bu hasta Dr. ${hasta.doktor} randevusunda; rapor ona gidecek ve dosyayı siz göremeyeceksiniz.`);
+        return;
+      }
       onSelect({ id: hasta.id, ad: hasta.ad });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {

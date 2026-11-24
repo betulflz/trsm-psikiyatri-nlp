@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
-import type { BelgeDetayi, BelgeOzeti, HastaDetayi, HastaOzeti, Kullanici, NotSayfasi, Ozet, SistemDurumu } from './types';
+import type { BekleyenRapor, BelgeDetayi, BelgeOzeti, GonderilenRapor, HastaDetayi, HastaOzeti, Kullanici, NotSayfasi, Ozet, SistemDurumu } from './types';
 
 function useUserKey() {
   const { user } = useAuth();
@@ -78,4 +78,13 @@ export function useKullanicilar() {
     queryKey: ['kullanicilar', uid],
     queryFn: async () => (await client.get<{ kullanicilar: Kullanici[] }>('/api/m/kullanicilar')).kullanicilar,
   });
+}
+
+export function useGelenKutusu() {
+  const { client } = useAuth(); const uid = useUserKey();
+  return useQuery({ queryKey: ['gelen-kutusu', uid], queryFn: async () => (await client.get<{ raporlar: BekleyenRapor[] }>('/api/m/gelen-kutusu')).raporlar });
+}
+export function useGonderilenler() {
+  const { client } = useAuth(); const uid = useUserKey();
+  return useQuery({ queryKey: ['gonderilenler', uid], queryFn: async () => (await client.get<{ raporlar: GonderilenRapor[] }>('/api/m/gonderdiklerim')).raporlar });
 }

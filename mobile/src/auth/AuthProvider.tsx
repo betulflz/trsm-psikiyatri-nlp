@@ -31,6 +31,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   urlRef.current = url;
 
   const logout = useCallback(async () => {
+    if (tokenRef.current) {
+      try {
+        await fetch(`${urlRef.current.replace(/\/$/, '')}/api/m/cikis`, {
+          method: 'POST', headers: { Authorization: `Bearer ${tokenRef.current}`, 'Content-Type': 'application/json' }, body: '{}',
+        });
+      } catch { /* Ağ yokken de yerel oturum silinmeli. */ }
+    }
     tokenRef.current = null;
     tokenServerRef.current = null;
     await tokenStore.clear();

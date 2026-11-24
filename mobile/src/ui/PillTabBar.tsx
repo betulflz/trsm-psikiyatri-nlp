@@ -1,5 +1,5 @@
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
-import { Folder, LayoutGrid, Plus, Server, Settings, Users, type LucideIcon } from 'lucide-react-native';
+import { CalendarDays, Folder, Inbox, LayoutGrid, Plus, Send, Server, Settings, Users, type LucideIcon } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,9 @@ import { fontFamily, radius } from '@/theme/tokens';
 const ICONS: Record<TabName, LucideIcon> = {
   ozet: LayoutGrid,
   dosyalar: Folder,
+  gelen: Inbox,
+  gonderilenler: Send,
+  randevu: CalendarDays,
   yeni: Plus,
   sistem: Server,
   kullanicilar: Users,

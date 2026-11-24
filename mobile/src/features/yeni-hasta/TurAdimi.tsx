@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Pressable, TextInput, View } from 'react-native';
 import type { ApiClient } from '@/api/client';
 import { ApiError } from '@/api/errors';
-import type { RaporSonucu, TurOnerisi } from '@/api/types';
+import type { BekleyenSonuc, RaporKayitSonucu, RaporSonucu, TurOnerisi } from '@/api/types';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fontFamily, radius } from '@/theme/tokens';
 import { Button, Text } from '@/ui';
@@ -19,6 +19,7 @@ type Props = {
   istekKimligi: string;
   onEditText: (index: number, metin: string) => void;
   onSaved: (result: RaporSonucu) => void;
+  onPending?: (result: BekleyenSonuc) => void;
   onOpenFile: () => void;
   onBack: () => void;
 };
@@ -28,7 +29,7 @@ function todayIso() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function TurAdimi({ client, hastaId, hastaAd, oneri, sayfalar, istekKimligi, onEditText, onSaved, onOpenFile, onBack }: Props) {
+export function TurAdimi({ client, hastaId, hastaAd, oneri, sayfalar, istekKimligi, onEditText, onSaved, onPending, onOpenFile, onBack }: Props) {
   const { colors } = useTheme();
   const [formKodu, setFormKodu] = useState(oneri.form_kodu);
   const [choosing, setChoosing] = useState(false);
@@ -41,9 +42,15 @@ export function TurAdimi({ client, hastaId, hastaAd, oneri, sayfalar, istekKimli
     if (!consent || saving) return;
     setSaving(true);
     try {
-      const result = await client.post<RaporSonucu>('/api/m/raporlar', buildReportBody({
+      const result = await client.post<RaporKayitSonucu>('/api/m/raporlar', buildReportBody({
         hastaId, formKodu, onerilen: oneri.form_kodu, raporTarihi, sayfalar, istekKimligi,
       }));
+      if ('durum' in result && result.durum === 'bekliyor') {
+        Alert.alert('Rapor gönderildi', result.doktor ? `Rapor Dr. ${result.doktor}'un onayına gönderildi.` : 'Rapor gönderildi; doktor atanınca iletilecek.');
+        onPending?.(result);
+        return;
+      }
+      if (!('belge_id' in result)) return;
       if (result.tekrar) {
         Alert.alert('Rapor daha önce kaydedilmiş', 'Bu rapor daha önce kaydedilmiş; sunucudaki ilk sürüm korundu, son düzenlemeler gönderilmedi. Hastanın dosyasından kontrol edin.');
       }

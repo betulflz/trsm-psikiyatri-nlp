@@ -19,9 +19,10 @@ const sonuc = (tekrar: boolean) => ({ belge_id: 9, form_kodu: 'RH.FR.004', form_
 function setup(post: jest.Mock = jest.fn(async () => sonuc(false))) {
   const client = { get: jest.fn(), upload: jest.fn(), post };
   const onSaved = jest.fn();
+  const onPending = jest.fn();
   const onOpenFile = jest.fn();
-  const screen = render(<TurAdimi client={client as unknown as ApiClient} hastaId={3} hastaAd="Deniz Örnekoğlu" oneri={oneri} sayfalar={['MEVCUT DURUM uykusuz']} istekKimligi="istek-sabit-0001" onEditText={jest.fn()} onSaved={onSaved} onOpenFile={onOpenFile} onBack={jest.fn()} />);
-  return { client, onSaved, onOpenFile, screen };
+  const screen = render(<TurAdimi client={client as unknown as ApiClient} hastaId={3} hastaAd="Deniz Örnekoğlu" oneri={oneri} sayfalar={['MEVCUT DURUM uykusuz']} istekKimligi="istek-sabit-0001" onEditText={jest.fn()} onSaved={onSaved} onPending={onPending} onOpenFile={onOpenFile} onBack={jest.fn()} />);
+  return { client, onSaved, onPending, onOpenFile, screen };
 }
 
 async function kaydet(screen: ReturnType<typeof setup>['screen']) {
@@ -77,4 +78,11 @@ it('istek çakışmasında ikinci belge açılmaz, hastanın dosyası önerilir'
   buttons.find((b) => b.text === 'Hastanın dosyasını aç')!.onPress!();
   expect(onOpenFile).toHaveBeenCalled();
   alert.mockRestore();
+});
+
+it('hemşire yanıtı onaya gider, hasta dosyası açılmaz', async () => {
+  const { onSaved, onPending, onOpenFile, screen } = setup(jest.fn(async () => ({ durum: 'bekliyor', bekleyen_id: 5, doktor: 'Demo Doktor' })));
+  await kaydet(screen);
+  await waitFor(() => expect(onPending).toHaveBeenCalledWith({ durum: 'bekliyor', bekleyen_id: 5, doktor: 'Demo Doktor' }));
+  expect(onSaved).not.toHaveBeenCalled(); expect(onOpenFile).not.toHaveBeenCalled();
 });
