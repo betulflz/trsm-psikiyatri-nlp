@@ -91,3 +91,23 @@ def test_drop_schema_atama_tablolarini_da_siler_ve_yeniden_kurar():
                WHERE contype = 'f' AND conrelid::regclass::text IN ('hasta_doktor', 'hemsire_erisim', 'bekleyen_rapor')"""
         )}
         assert fk_tables == {"hasta_doktor", "hemsire_erisim", "bekleyen_rapor"}
+
+
+@pytest.mark.parametrize("table", ["hasta_doktor", "hemsire_erisim", "bekleyen_rapor", "islem_kaydi"])
+def test_drop_schema_dolu_atama_ve_iz_tablolarini_silmez(table):
+    from trsm.db import ProtectedDataError, drop_schema
+    inserts = {
+        "hasta_doktor": "INSERT INTO hasta_doktor (hasta_id, doktor_id, baslangic, atama_sekli) VALUES ({h}, {d}, 'x', 'randevu')",
+        "hemsire_erisim": "INSERT INTO hemsire_erisim (hemsire_id, hasta_id, baslangic, bitis, neden) VALUES ({d}, {h}, 'x', 'y', 'hasta_acti')",
+        "bekleyen_rapor": """INSERT INTO bekleyen_rapor (hasta_id, gonderen_kullanici_id, istek_kimligi, rapor_tarihi, sayfalar, gonderme_zamani)
+                             VALUES ({h}, {d}, 'istek-0001', '2026-11-24', '[]', 'x')""",
+        "islem_kaydi": "INSERT INTO islem_kaydi (kullanici_id, islem, hasta_id, zaman) VALUES ({d}, 'cikis', {h}, 'x')",
+    }
+    with fresh_connection() as conn:
+        create_schema(conn)
+        doctor, hasta = _doctor(conn), _patient(conn)
+        conn.execute(inserts[table].format(h=hasta, d=doctor))
+        conn.commit()
+        with pytest.raises(ProtectedDataError, match=table):
+            drop_schema(conn)
+        assert table_exists(conn, table) and table_exists(conn, "hasta")  # hiçbir şey silinmedi
