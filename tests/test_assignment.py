@@ -178,6 +178,41 @@ def test_iki_gunluk_temizlik(db):
     assert [r[0] for r in conn.execute("SELECT ad_soyad_katli FROM randevu")] == [_fold_name("Yeni Kayıt")]
 
 
+def test_tarihli_randevu_baska_hastaya_bagliyse_eslesmez(db):
+    conn, users = db
+    _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, date(1980, 2, 1))])
+    randevu_id = conn.execute("SELECT id FROM randevu").fetchone()[0]
+    conn.execute("UPDATE randevu SET hasta_id = %s WHERE id = %s", (_patient(conn), randevu_id))
+    impostor = _patient(conn)
+    assert find_appointment(conn, impostor, TODAY) is None
+
+
+def test_zehirlenmis_ayni_ad_sayimi_sessizce_atamaz(db):
+    conn, users = db
+    _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, None)])
+    original = _patient(conn)
+    _patient(conn)  # Aynı adı taşıyan ek kayıt, adı tekilleştirmeyi belirsiz yapmalı.
+    assert find_appointment(conn, original, TODAY) is None
+
+
+def test_bugunku_baska_hastaya_bagli_randevu_dunkuye_dusmez(db):
+    conn, users = db
+    _store(conn, users, [
+        ("Deneme Örnekoğlu", "Demo Bir", TODAY - timedelta(days=1), None),
+        ("Deneme Örnekoğlu", "Demo İki", TODAY, None),
+    ])
+    today_id = conn.execute("SELECT id FROM randevu WHERE tarih = %s", (TODAY.isoformat(),)).fetchone()[0]
+    conn.execute("UPDATE randevu SET hasta_id = %s WHERE id = %s", (_patient(conn), today_id))
+    assert find_appointment(conn, _patient(conn), TODAY) is None
+
+
+def test_cift_kayit_randevu_yukleme_ozetinde_elle_inceleme_ister(db):
+    conn, users = db
+    _patient(conn); _patient(conn)
+    result = _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, date(1980, 2, 1))])
+    assert result["elle_inceleme_gerekli"] == 1
+
+
 def test_ayni_gun_yeniden_yukleme_eslesenleri_korur(db):
     conn, users = db
     _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, None), ("Başka Kişi", "Demo Bir", TODAY, None)])
@@ -227,7 +262,7 @@ def test_baska_hastaya_baglanmis_randevu_ikinci_hastaya_atanmaz(db):
     conn, users = db
     _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, date(1980, 2, 1))])
     first, duplicate = _patient(conn), _patient(conn)  # aynı ad ve doğum tarihi
-    assert apply_appointment(conn, first, _actor(users), TODAY) == users["d1"]
+    assert apply_appointment(conn, first, _actor(users), TODAY) is None
     assert apply_appointment(conn, duplicate, _actor(users), TODAY) is None
 
 

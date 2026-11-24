@@ -12,7 +12,7 @@ MOBILE_PREFIX = "/api/m/"
 # Funnel ve tailscale serve isteği 127.0.0.1'den iletir; dışarıdan geldiğini bu başlıklar gösterir.
 # Başlığı taklit etmek yalnızca isteği "dışarıdan" gösterir, yetki kazandırmaz.
 PROXY_HEADERS = ("Tailscale-Funnel-Request", "X-Forwarded-For", "Forwarded", "X-Real-IP")
-LOGIN_CACHE_SECONDS = 120
+LOGIN_CACHE_SECONDS = 10
 LOGIN_CACHE_MAX = 256
 
 
@@ -39,19 +39,22 @@ def restrict_legacy_to_loopback(app, authenticate=None, limiter=None):
             return None
         key = hashlib.sha256(f"{auth.username}\0{auth.password}".encode()).hexdigest()
         now = time.time()
+        source = client_source()
+        if limiter.locked(auth.username, source):
+            return "kilitli"
         cached = accepted.get(key)
         if cached and cached[0] > now:
             g.demo_kullanici_id = cached[1]
             return True
-        source = client_source()
-        if limiter.locked(auth.username, source):
-            return "kilitli"
         user = authenticate(auth.username, auth.password)
         if not user:
             limiter.failed(auth.username, source)
             return False
         limiter.succeeded(auth.username, source)
         user_id = user.get("id") if isinstance(user, dict) else None
+        if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+            limiter.failed(auth.username, source)
+            return False
         g.demo_kullanici_id = user_id
         if len(accepted) >= LOGIN_CACHE_MAX:
             accepted.clear()

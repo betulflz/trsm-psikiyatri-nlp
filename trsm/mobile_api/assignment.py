@@ -54,32 +54,45 @@ def _same_name_patients(conn, name):
 
 
 def find_appointment(conn, hasta_id, today):
-    """(randevu_id, doktor_id) ya da None. Bugünün randevuları varsa yalnız onlara, yoksa dünküne bakılır;
-    eşleşen randevular tek bir doktora aitse sonuç verilir.
-
-    Kimlik ayırt edicisi olmadan atama yapılmaz: randevuda doğum tarihi yoksa yalnız adı bu ada
-    sahip TEK hasta varsa eşleşir; başka bir hastaya bağlanmış randevu satırı yeniden kullanılmaz."""
+    """(randevu_id, doktor_id) ya da None; çakışma varsa otomatik atama yapılmaz."""
     info = patient_match_name(conn, hasta_id)
     if info is None:
         return None
     name, birth = info
-    same_name = None  # yalnız tarihsiz randevu çıkarsa hesaplanır
+    same_name = _same_name_patients(conn, name)
     for day in (today, today - timedelta(days=1)):
         matches = []
-        for randevu_id, doktor_id, dogum in conn.execute(
-            """SELECT id, doktor_id, dogum_tarihi FROM randevu
-               WHERE tarih = %s AND ad_soyad_katli = %s AND (hasta_id IS NULL OR hasta_id = %s) ORDER BY id DESC""",
-            (day.isoformat(), name, hasta_id),
-        ):
+        blocked = False
+        rows = conn.execute(
+            """SELECT id, doktor_id, dogum_tarihi, hasta_id FROM randevu
+               WHERE tarih = %s AND ad_soyad_katli = %s ORDER BY id DESC""",
+            (day.isoformat(), name),
+        )
+        for randevu_id, doktor_id, dogum, bound_patient in rows:
+            if bound_patient is not None and bound_patient != hasta_id:
+                blocked = True
+                continue
             if dogum is not None:
                 if birth is None or date.fromisoformat(dogum) != birth:
                     continue
-            else:
-                if same_name is None:
-                    same_name = _same_name_patients(conn, name)
-                if same_name != 1:
+                # Dated appointment: uniqueness is over the full (name, DOB) identity.
+                identity_matches = 0
+                for patient_id, ad, dosya, patient_birth in conn.execute(
+                    "SELECT id, ad_soyad, dosya_adi, dogum_tarihi FROM hasta"
+                ):
+                    candidate = ad or (dosya if dosya and not dosya.startswith(MOBIL_ONEK) else None)
+                    if candidate and _fold_name(candidate) == name and parse_birth_date(patient_birth) == birth:
+                        identity_matches += 1
+                if identity_matches != 1:
+                    blocked = True
                     continue
+            elif same_name != 1:
+                blocked = True
+                continue
             matches.append((randevu_id, doktor_id))
+        # Evaluate every same-day row before falling back to yesterday.
+        if blocked:
+            return None
         if matches:
             return matches[0] if len({d for _, d in matches}) == 1 else None
     return None
@@ -169,9 +182,27 @@ def store_appointments(conn, parsed, uploader_id, today):
             (day, row.ad_soyad_katli, row.dogum_tarihi.isoformat() if row.dogum_tarihi else None, doktor_id, now, uploader_id),
         )
     matched = retry_unassigned(conn, uploader_id, today)
+    manual_review = 0
+    seen_review_keys = set()
+    for row in parsed.rows:
+        key = (row.ad_soyad_katli, row.dogum_tarihi if row.dogum_tarihi else None)
+        if key in seen_review_keys:
+            continue
+        seen_review_keys.add(key)
+        if row.dogum_tarihi is None:
+            duplicates = _same_name_patients(conn, row.ad_soyad_katli)
+        else:
+            duplicates = 0
+            for _, ad, dosya, birth in conn.execute("SELECT id, ad_soyad, dosya_adi, dogum_tarihi FROM hasta"):
+                candidate = ad or (dosya if dosya and not dosya.startswith(MOBIL_ONEK) else None)
+                if candidate and _fold_name(candidate) == row.ad_soyad_katli and parse_birth_date(birth) == row.dogum_tarihi:
+                    duplicates += 1
+        if duplicates > 1:
+            manual_review += 1
     summary = {
         "eklenen": len(prepared), "taninmayan_doktor": unknown, "bos_satir": parsed.bos_satir,
         "hatali_tarih": parsed.hatali_tarih, "iptal": parsed.iptal, "eslesen_hasta": matched,
+        "elle_inceleme_gerekli": manual_review,
         "bulunan_sutunlar": parsed.bulunan_sutunlar,
     }
     log_action(conn, uploader_id, "randevu_yukledi", ayrinti={k: v for k, v in summary.items() if k != "bulunan_sutunlar"})

@@ -281,6 +281,35 @@ def test_rapor_kaydet_tekrar_200(ctx):
     assert ikinci.get_json()["belge_id"] == ilk.get_json()["belge_id"]
 
 
+def test_hemsire_raporu_gelen_kutusuna_gider_ve_doktor_onaylar(ctx):
+    client, _ = ctx
+    nurse, doctor = _login(client, "hemsire"), _login(client, "doktor")
+    created = client.post("/api/m/hastalar", json=YENI_HASTA, headers=nurse)
+    patient_id = created.get_json()["id"]
+    path = client.application.config["TRSM_TEST_DB"]
+    with closing(get_connection(path)) as conn:
+        doctor_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi='doktor'").fetchone()[0]
+        assign_for_tests(conn, patient_id, doctor_id)
+    response = client.post("/api/m/raporlar", json=_rapor(patient_id), headers=nurse)
+    assert response.status_code == 202
+    assert client.get("/api/m/gelen-kutusu", headers=doctor).get_json()["raporlar"]
+    pending_id = response.get_json()["bekleyen_id"]
+    assert client.post(f"/api/m/gelen-kutusu/{pending_id}/onayla", json={"kimlik_onayi": True}, headers=doctor).status_code == 201
+    with closing(get_connection(path)) as conn:
+        assert conn.execute("SELECT durum FROM bekleyen_rapor WHERE id=%s", (pending_id,)).fetchone()[0] == "onaylandi"
+        assert conn.execute("SELECT gonderen_kullanici_id FROM belge WHERE kaynak='mobil'").fetchone()[0] == 2
+
+
+def test_hemşire_gönderilenler_metni_döndürmez(ctx):
+    client, _ = ctx
+    nurse = _login(client, "hemsire")
+    patient_id = _yeni_hasta(client, nurse)
+    response = client.post("/api/m/raporlar", json=_rapor(patient_id), headers=nurse)
+    assert response.status_code == 202
+    sent = client.get("/api/m/gonderdiklerim", headers=nurse).get_json()
+    assert "sayfalar" not in str(sent) and "uykusuz" not in str(sent)
+
+
 def test_rapor_gecersiz_400_404(ctx):
     client, _ = ctx
     headers = _login(client, "doktor")

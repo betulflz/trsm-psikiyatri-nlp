@@ -53,7 +53,7 @@ def _app_with_login():
 
     def authenticate(user, password):
         calls.append(user)
-        return (user, password) == ("doktor", "dogru")
+        return {"id": 1, "rol": "doktor"} if (user, password) == ("doktor", "dogru") else None
 
     restrict_legacy_to_loopback(app, authenticate)
     return app.test_client(), calls
@@ -128,3 +128,24 @@ def test_hemsire_demo_girisi_401():
     client = _app_with_user_login({})  # authenticate hemşire için None döner
     response = client.get("/kimlik", headers={"Tailscale-Funnel-Request": "?1", **_basic("hemsire", "dogru")})
     assert response.status_code == 401
+
+
+def test_demo_authenticator_kimliksiz_sonuc_401():
+    client = _app_with_user_login({("doktor", "dogru"): True})
+    response = client.get("/kimlik", headers={"Tailscale-Funnel-Request": "?1", **_basic("doktor", "dogru")})
+    assert response.status_code == 401
+
+
+def test_kilitlenince_basarili_giris_onbellekten_gecmez():
+    from trsm.mobile_api.login_limit import LoginLimiter
+    from trsm.mobile_api.network_guard import restrict_legacy_to_loopback
+
+    app = Flask(__name__)
+    app.get("/")(lambda: "ok")
+    limiter = LoginLimiter(max_failures=1, max_per_user=1)
+    restrict_legacy_to_loopback(app, lambda u, p: {"id": 5, "rol": "doktor"}, limiter)
+    client = app.test_client()
+    headers = {"Tailscale-Funnel-Request": "?1", **_basic("d", "p")}
+    assert client.get("/", headers=headers).status_code == 200
+    limiter.failed("d", "127.0.0.1")
+    assert client.get("/", headers=headers).status_code == 429

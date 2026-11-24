@@ -169,7 +169,7 @@ def _rows_for_page(text, form_code, report_date, report):
 
 def _write_report(
     cur, *, hasta_id, form_kodu, onerilen_form_kodu, rapor_tarihi, sayfalar,
-    kaydeden_kullanici_id, istek_kimligi, kayit_zamani, surface_forms,
+    kaydeden_kullanici_id, istek_kimligi, kayit_zamani, surface_forms, gonderen_kullanici_id=None,
 ):
     """Temizlenmiş sayfa metinlerini yazar ve ilaç/semptom çıkarır; commit etmez.
 
@@ -190,6 +190,7 @@ def _write_report(
         belge_fields={
             "kaynak": KAYNAK, "kaydeden_kullanici_id": kaydeden_kullanici_id, "kayit_zamani": kayit_zamani,
             "onerilen_form_kodu": onerilen_form_kodu, "tur_belirleme": decision, "istek_kimligi": istek_kimligi,
+            "gonderen_kullanici_id": gonderen_kullanici_id,
         },
     )
     # Belge tarihi rapor tarihidir (write_document ilk satır tarihini yazar).
@@ -219,7 +220,7 @@ def _clean_pages(conn, hasta_id, pages):
     return cleaned, dict(removed)
 
 
-def save_report(conn, body, user_id, today):
+def save_report(conn, body, user_id, today, *, gonderen_kullanici_id=None, before_commit=None):
     """`user_id` doğrulanmış oturumdan gelir, asla istek gövdesinden alınmaz."""
     cur = conn.cursor()
     try:
@@ -241,8 +242,11 @@ def save_report(conn, body, user_id, today):
             sayfalar=cleaned, kaydeden_kullanici_id=user_id, istek_kimligi=data["istek_kimligi"],
             kayit_zamani=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             surface_forms=build_surface_form_index_from_db(conn),
+            gonderen_kullanici_id=gonderen_kullanici_id,
         )
         summary = _summary(cur, written["belge_id"], removed, False)
+        if before_commit is not None:
+            before_commit(cur, written["belge_id"])
         conn.commit()
         return summary
     except errors.UniqueViolation as exc:

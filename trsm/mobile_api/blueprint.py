@@ -28,6 +28,7 @@ from trsm.mobile_api.auth import TOKEN_MAX_AGE_HEMSIRE, issue_token, make_serial
 from trsm.mobile_api.login_limit import LoginLimiter, client_source
 from trsm.mobile_api.patients import create_patient
 from trsm.mobile_api.report_record import MAX_ISTEK_BAYT, save_report, validate_pages
+from trsm.mobile_api import inbox
 from trsm.ocr_rows import suggest_form_code
 from trsm.mobile_api.users import authenticate, bump_session, get_user, list_users
 
@@ -222,13 +223,54 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         try:
             body = request.get_json(silent=True)
             with connect() as conn:
-                # Kaydeden kullanıcı doğrulanmış token'dan gelir, gövdeden asla.
-                result = save_report(conn, body if isinstance(body, dict) else {}, g.mobil_kullanici["id"], today())
+                result, status = inbox.submit(conn, body if isinstance(body, dict) else {}, g.mobil_kullanici, today())
         except RequestEntityTooLarge:
             return _error(413, "istek_buyuk", "Gönderilen metin çok büyük.")
         except RecordError as exc:
-            return _error(400, exc.code, str(exc))
-        return jsonify(result), 200 if result["tekrar"] else 201
+            return _error(403 if exc.code == "erisim_yok" else 400, exc.code, str(exc))
+        if isinstance(result, tuple):
+            return jsonify(result[0]), result[1]
+        return jsonify(result), status
+
+    @bp.get("/gelen-kutusu")
+    @requires("doktor")
+    def inbox_list_view():
+        with connect() as conn:
+            return jsonify({"raporlar": inbox.list_for_doctor(conn, g.mobil_kullanici["id"])})
+
+    @bp.get("/gelen-kutusu/<int:pending_id>")
+    @requires("doktor")
+    def inbox_get_view(pending_id):
+        with connect() as conn:
+            item = inbox.get_for_doctor(conn, g.mobil_kullanici["id"], pending_id)
+        return jsonify(item) if item else _error(404, "rapor_yok", "Rapor bulunamadı.")
+
+    @bp.post("/gelen-kutusu/<int:pending_id>/onayla")
+    @requires("doktor")
+    def inbox_approve_view(pending_id):
+        try:
+            with connect() as conn:
+                result = inbox.approve(conn, g.mobil_kullanici, pending_id, request.get_json(silent=True) or {}, today())
+        except RecordError as exc:
+            return _error(409 if exc.code == "zaten_karar_verildi" else 400, exc.code, str(exc))
+        return (jsonify(result), 201) if result else _error(404, "rapor_yok", "Rapor bulunamadı.")
+
+    @bp.post("/gelen-kutusu/<int:pending_id>/reddet")
+    @requires("doktor")
+    def inbox_reject_view(pending_id):
+        try:
+            with connect() as conn:
+                result = inbox.reject(conn, g.mobil_kullanici, pending_id)
+        except RecordError as exc:
+            return _error(409, exc.code, str(exc))
+        return jsonify({"durum": "reddedildi"}) if result else _error(404, "rapor_yok", "Rapor bulunamadı.")
+
+    @bp.get("/gonderdiklerim")
+    @requires("hemsire")
+    def sent_reports_view():
+        with connect() as conn:
+            items = inbox.list_sent(conn, g.mobil_kullanici["id"], datetime.now(timezone.utc))
+        return jsonify({"raporlar": items})
 
     @bp.get("/hastalar/<int:patient_id>/belgeler")
     @requires("doktor")

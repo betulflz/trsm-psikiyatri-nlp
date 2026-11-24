@@ -29,7 +29,7 @@ _INFO_TEXT_FIELDS = (
 # `belge_fields` yalnızca bu sütunları kabul eder; anahtarlar SQL'e yazıldığı için beyaz liste şart.
 _BELGE_EXTRA_COLUMNS = (
     "kaynak", "kaydeden_kullanici_id", "kayit_zamani", "onerilen_form_kodu",
-    "tur_belirleme", "istek_kimligi",
+    "tur_belirleme", "istek_kimligi", "gonderen_kullanici_id",
 )
 
 
