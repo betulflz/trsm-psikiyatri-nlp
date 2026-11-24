@@ -25,6 +25,8 @@ def _old_sqlite_db(path):
     # Taşıma betiği sütun kümelerinin aynı olmasını ister; hasta/ziyaret eklemelerini SQLite'a da ekle.
     conn.execute("ALTER TABLE hasta ADD COLUMN ad_soyad TEXT")
     conn.execute("ALTER TABLE ziyaret ADD COLUMN belge_id INTEGER")
+    conn.execute("ALTER TABLE kullanici ADD COLUMN randevu_adi TEXT")
+    conn.execute("ALTER TABLE kullanici ADD COLUMN oturum_surumu INTEGER NOT NULL DEFAULT 0")
     # Silinmiş kayıtlar yüzünden id'lerde boşluk olması gerçek veride de görülür.
     conn.execute("INSERT INTO hasta (id, dosya_adi, cinsiyet) VALUES (5, 'Ayşe.pdf', 'Kadın')")
     conn.execute("INSERT INTO hasta (id, dosya_adi) VALUES (9, 'İsmail.pdf')")
