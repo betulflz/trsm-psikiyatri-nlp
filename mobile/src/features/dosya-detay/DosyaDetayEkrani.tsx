@@ -11,6 +11,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { Chip, ErrorState, Skeleton, Stamp, Text, TimelineItem } from '@/ui';
 import { belgeTarihi, kaynakEtiketi } from './BelgeEkrani';
 import { NotKarti } from './NotKarti';
+import { DoktorDegistir } from './DoktorDegistir';
 
 function Raporlar({ belgeler }: { belgeler: BelgeOzeti[] | undefined }) {
   const { colors } = useTheme();
@@ -128,6 +129,7 @@ export function DosyaDetayEkrani({ id }: { id: number }) {
         ListHeaderComponent={
           <View style={{ marginBottom: 16 }}>
             <Baslik hasta={hasta.data} />
+            <View style={{ paddingHorizontal: 16, paddingTop: 12 }}><DoktorDegistir hastaId={id} /></View>
             <Raporlar belgeler={belgeler.data} />
           </View>
         }
