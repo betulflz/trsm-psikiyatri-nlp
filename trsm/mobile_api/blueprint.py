@@ -4,11 +4,18 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, Response, current_app, g, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
+
+from psycopg import errors as pg_errors
 
 from trsm.db import create_schema, get_connection
 from trsm.mobile_api import queries
+from trsm.mobile_api.appointment_file import (
+    MAX_BYTES as APPOINTMENT_MAX_BYTES, AppointmentFileError, fold_doctor_name, parse_appointment_file,
+    template_csv, template_xlsx,
+)
+from trsm.mobile_api.assignment import assign, can_view_patient, doctor_name, store_appointments, unassigned_patient_ids
 from trsm.mobile_api.errors import RecordError
 from trsm.mobile_api.ocr import MAX_IMAGE_BYTES, OcrError, OcrQueue, parse_crop
 from trsm.mobile_api.audit import log_action, now_iso
@@ -20,6 +27,7 @@ from trsm.ocr_rows import suggest_form_code
 from trsm.mobile_api.users import authenticate, bump_session, get_user, list_users
 
 CLINICAL_ROLES = ("doktor", "hemsire")
+MAX_RANDEVU_ADI = 120
 DEFAULT_NOTE_LIMIT = 20
 MAX_NOTE_LIMIT = 50
 MAX_INT_ARG = 2**63 - 1  # PostgreSQL BIGINT sınırı; üstü 400 olarak reddedilir
@@ -36,6 +44,7 @@ def _public(user):
         "ad_soyad": user["ad_soyad"],
         "rol": user["rol"],
         "google_bagli": user["google_sub"] is not None,
+        "randevu_adi": user["randevu_adi"],
     }
 
 
@@ -97,6 +106,11 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
             return wrapper
         return decorator
 
+    def close_nurse_access(conn, user):
+        if user["rol"] == "hemsire":
+            now = now_iso()
+            conn.execute("UPDATE hemsire_erisim SET bitis = %s WHERE hemsire_id = %s AND bitis > %s", (now, user["id"], now))
+
     @bp.get("/saglik")
     def health():
         return jsonify({"durum": "ok"})
@@ -129,9 +143,7 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         user = g.mobil_kullanici
         with connect() as conn:
             bump_session(conn, user["id"])
-            if user["rol"] == "hemsire":
-                now = now_iso()
-                conn.execute("UPDATE hemsire_erisim SET bitis = %s WHERE hemsire_id = %s AND bitis > %s", (now, user["id"], now))
+            close_nurse_access(conn, user)
             log_action(conn, user["id"], "cikis")
             conn.commit()
         return jsonify({"durum": "ok"})
@@ -276,6 +288,128 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
             except ValueError:
                 return _error(400, "gecersiz_imlec", "Sayfalama imleci bu dosyaya ait değil.")
         return jsonify(page)
+
+    @bp.post("/randevular")
+    @requires("admin")
+    def upload_appointments():
+        request.max_content_length = APPOINTMENT_MAX_BYTES + 64 * 1024
+        try:
+            upload = request.files.get("dosya")
+            if upload is None:
+                return _error(400, "dosya_gerekli", "Bir randevu dosyası seçin.")
+            parsed = parse_appointment_file(upload.read(APPOINTMENT_MAX_BYTES + 1), upload.filename or "")
+            with connect() as conn:
+                result = store_appointments(conn, parsed, g.mobil_kullanici["id"], today())
+                conn.commit()
+            return jsonify(result)
+        except RequestEntityTooLarge:
+            return _error(413, "dosya_buyuk", "Dosya en fazla 5 MB olabilir.")
+        except AppointmentFileError as exc:
+            # Yalnız kod ve tanınan başlık etiketleri döner; hücre değerleri yanıta ve günlüğe girmez.
+            response, status = _error(413 if exc.code == "dosya_buyuk" else 400, exc.code, str(exc))
+            extra = {"adaylar": exc.adaylar, "eksik": exc.eksik} if exc.code == "baslik_bulunamadi" else {}
+            return jsonify({**response.get_json(), **extra}), status
+
+    @bp.get("/randevular/sablon")
+    @requires("admin")
+    def appointment_template():
+        kind = request.args.get("bicim", "csv")
+        if kind == "csv":
+            data, mimetype = template_csv(), "text/csv; charset=utf-8"
+        elif kind == "xlsx":
+            data, mimetype = template_xlsx(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        else:
+            return _error(400, "bicim_gecersiz", "Biçim csv ya da xlsx olmalı.")
+        return Response(data, mimetype=mimetype, headers={"Content-Disposition": f"attachment; filename=randevu_sablonu.{kind}"})
+
+    @bp.get("/atanmamis")
+    @requires("admin")
+    def unassigned_patients():
+        with connect() as conn:
+            patients = []
+            for hasta_id in unassigned_patient_ids(conn, datetime.now(timezone.utc)):
+                ad_soyad, dosya_adi, dogum = conn.execute(
+                    "SELECT ad_soyad, dosya_adi, dogum_tarihi FROM hasta WHERE id = %s", (hasta_id,)
+                ).fetchone()
+                birth = queries.parse_birth_date(dogum)
+                pending = conn.execute(
+                    "SELECT count(*) FROM bekleyen_rapor WHERE hasta_id = %s AND durum = 'bekliyor'", (hasta_id,)
+                ).fetchone()[0]
+                patients.append({
+                    "id": hasta_id, "ad": ad_soyad or dosya_adi, "dogum_tarihi": birth.isoformat() if birth else None,
+                    "bekleyen_rapor": pending,
+                })
+        return jsonify({"hastalar": patients})
+
+    @bp.get("/doktorlar")
+    @requires("doktor", "admin")
+    def doctors():
+        with connect() as conn:
+            rows = conn.execute("SELECT id, ad_soyad FROM kullanici WHERE rol = 'doktor' ORDER BY ad_soyad, id").fetchall()
+        return jsonify({"doktorlar": [{"id": r[0], "ad_soyad": r[1]} for r in rows]})
+
+    @bp.put("/hastalar/<int:patient_id>/doktor")
+    @requires("doktor", "admin")
+    def change_doctor(patient_id):
+        user = g.mobil_kullanici
+        body = request.get_json(silent=True)
+        target = body.get("doktor_id") if isinstance(body, dict) else None
+        if patient_id > MAX_INT_ARG:
+            return _error(404, "dosya_yok", "Dosya bulunamadı.")
+        if not isinstance(target, int) or isinstance(target, bool) or not 0 < target <= MAX_INT_ARG:
+            return _error(400, "doktor_gecersiz", "Geçerli bir doktor seçin.")
+        with connect() as conn:
+            exists = conn.execute("SELECT 1 FROM hasta WHERE id = %s", (patient_id,)).fetchone() is not None
+            if not exists or (user["rol"] == "doktor" and not can_view_patient(conn, user, patient_id)):
+                return _error(404, "dosya_yok", "Dosya bulunamadı.")
+            try:
+                assign(conn, patient_id, target, "degistirildi" if user["rol"] == "doktor" else "admin_atadi", user["id"])
+            except RecordError as exc:
+                conn.rollback()
+                return _error(400, exc.code, str(exc))
+            conn.commit()
+            return jsonify({"hasta_id": patient_id, "doktor_id": target, "doktor_adi": doctor_name(conn, target)})
+
+    @bp.put("/kullanicilar/<int:user_id>/randevu-adi")
+    @requires("admin")
+    def set_appointment_name(user_id):
+        body = request.get_json(silent=True)
+        value = body.get("randevu_adi") if isinstance(body, dict) else None
+        if value is not None:
+            value = " ".join(value.split()) if isinstance(value, str) else ""
+            if not fold_doctor_name(value) or len(value) > MAX_RANDEVU_ADI:
+                return _error(400, "randevu_adi_gecersiz", "Randevu listesindeki doktor adını girin (unvan dışında en az bir kelime).")
+        with connect() as conn:
+            target = get_user(conn, user_id) if user_id <= MAX_INT_ARG else None
+            if target is None:
+                return _error(404, "kullanici_yok", "Kullanıcı bulunamadı.")
+            if target["rol"] != "doktor":
+                return _error(400, "doktor_gecersiz", "Randevu adı yalnız doktor hesaplarına girilir.")
+            if value is not None:
+                folded = fold_doctor_name(value)
+                for other_id, other in conn.execute("SELECT id, randevu_adi FROM kullanici WHERE rol = 'doktor' AND randevu_adi IS NOT NULL"):
+                    if other_id != user_id and fold_doctor_name(other) == folded:
+                        return _error(409, "randevu_adi_var", "Bu randevu adı başka bir doktorda kayıtlı.")
+            try:
+                conn.execute("UPDATE kullanici SET randevu_adi = %s WHERE id = %s", (value, user_id))
+                conn.commit()
+            except pg_errors.UniqueViolation:
+                conn.rollback()
+                return _error(409, "randevu_adi_var", "Bu randevu adı başka bir doktorda kayıtlı.")
+            return jsonify(_public(get_user(conn, user_id)))
+
+    @bp.post("/kullanicilar/<int:user_id>/oturumu-kapat")
+    @requires("admin")
+    def end_sessions(user_id):
+        with connect() as conn:
+            target = get_user(conn, user_id) if user_id <= MAX_INT_ARG else None
+            if target is None:
+                return _error(404, "kullanici_yok", "Kullanıcı bulunamadı.")
+            bump_session(conn, user_id)
+            close_nurse_access(conn, target)
+            log_action(conn, g.mobil_kullanici["id"], "oturum_kapatildi", ayrinti={"hedef": user_id})
+            conn.commit()
+        return jsonify({"durum": "ok"})
 
     @bp.get("/sistem")
     @requires("admin")
