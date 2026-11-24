@@ -310,6 +310,15 @@ def test_hemşire_gönderilenler_metni_döndürmez(ctx):
     assert "sayfalar" not in str(sent) and "uykusuz" not in str(sent)
 
 
+def test_hemsire_ayni_istek_kimligini_baska_hasta_icin_kullanamaz(ctx):
+    client, _ = ctx; nurse = _login(client, "hemsire")
+    one = client.post("/api/m/hastalar", json=YENI_HASTA, headers=nurse).get_json()["id"]
+    two = client.post("/api/m/hastalar", json={**YENI_HASTA, "ad_soyad": "Başka Örnek"}, headers=nurse).get_json()["id"]
+    assert client.post("/api/m/raporlar", json=_rapor(one), headers=nurse).status_code == 202
+    response = client.post("/api/m/raporlar", json=_rapor(two), headers=nurse)
+    assert (response.status_code, response.get_json()["kod"]) == (400, "istek_cakismasi")
+
+
 def test_rapor_gecersiz_400_404(ctx):
     client, _ = ctx
     headers = _login(client, "doktor")

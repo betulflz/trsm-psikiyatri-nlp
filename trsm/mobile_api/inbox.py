@@ -30,9 +30,18 @@ def submit(conn, body, user, today):
          data["rapor_tarihi"], Jsonb(cleaned), datetime.now(timezone.utc).isoformat(timespec="seconds")),
     ).fetchone()
     created = row is not None
-    pending_id = row[0] if created else conn.execute(
-        "SELECT id FROM bekleyen_rapor WHERE gonderen_kullanici_id=%s AND istek_kimligi=%s", (uid, data["istek_kimligi"])
-    ).fetchone()[0]
+    if created:
+        pending_id = row[0]
+    else:
+        existing = conn.execute(
+            "SELECT id,hasta_id,form_kodu FROM bekleyen_rapor WHERE gonderen_kullanici_id=%s AND istek_kimligi=%s",
+            (uid, data["istek_kimligi"]),
+        ).fetchone()
+        if existing is None:
+            raise RecordError("istek_cakismasi", "İstek kimliği kullanılamıyor; yeni bir kimlikle tekrar deneyin.")
+        pending_id, existing_patient, existing_code = existing
+        if existing_patient != patient_id or existing_code != data["form_kodu"]:
+            raise RecordError("istek_cakismasi", "Bu istek kimliği başka bir rapor için kullanılmış; yeni bir kimlikle tekrar deneyin.")
     log_action(conn, uid, "rapor_gonderdi", patient_id)
     conn.commit()
     return {"durum": "bekliyor", "bekleyen_id": pending_id, "doktor": doctor_name(conn, current_doctor(conn, patient_id))}, 202 if created else 200
