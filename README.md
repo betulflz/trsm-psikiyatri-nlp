@@ -177,3 +177,17 @@ yeni veritabanına taşır.
 
 > **Gerçek hastayla kullanmadan önce danışman ve etik kurul onayı gerekir.** Bu akışta hasta
 > ad-soyad ve doğum tarihiyle sunucuda tutulur.
+
+## Hasta–doktor ataması ve hemşire akışı
+
+Admin her gün randevu listesini CSV/Excel olarak **Randevu** sekmesinden yükler. Eşleşme ad ve varsa doğum tarihiyle yapılır; belirsiz veya çakışan kayıtlar otomatik atanmaz ve admin elle inceleme için uyarılır. Şablonlar `docs/randevu_sablonu.csv` ve `docs/randevu_sablonu.xlsx` içindedir. Doktorun randevu sistemindeki adı **Kullanıcılar** ekranından bir kez kaydedilir.
+
+Doktor yalnız kendisine atanmış hastaları açabilir; hasta dosyasından doktor devri yapabilir. Hemşire hasta listesinde gezinemez: ad-soyad ve doğum tarihiyle tam eşleşme arar veya yeni hasta açar. Yetkisi 8 saat sürer ve çıkışta kapanır. Hemşirenin gönderdiği rapor doktorun gelen kutusuna düşer; yalnız doktor onaylayınca kalıcı belge olur. Hemşire gönderdiği raporun metnini sonradan göremez.
+
+| Rol | Erişim |
+|---|---|
+| Doktor | Kendi hastaları, gelen raporlar, onay/red ve devir |
+| Hemşire | Tam eşleşmeyle hasta bulma, OCR ve doktora rapor gönderme |
+| Admin | Randevu listesi, atanmamış hastalar, doktor atama ve oturum kapatma |
+
+Kişi düzeyindeki adsız analizler varsayılan olarak doktorun kendi hastalarıyla sınırlıdır. Eski tüm-kayıt görünümü yalnız `TRSM_KISI_ANALIZI_TUMU=1` ile açılabilir; bu tercih danışmanla kararlaştırılmalıdır.

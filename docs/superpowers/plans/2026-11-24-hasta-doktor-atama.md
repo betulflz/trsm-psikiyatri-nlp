@@ -300,7 +300,7 @@
   - `inbox.list_sent(conn, hemsire_id, now) -> list[dict]`: son 8 saatte gönderilenler: `{"id", "hasta_adi": <gizli>, "form_kodu", "durum", "gonderme_zamani"}`. **`sayfalar` yok.**
   - Uç noktalar: `POST /api/m/raporlar` (`inbox.submit`); `GET /api/m/gelen-kutusu`, `GET /api/m/gelen-kutusu/<id>`, `POST /api/m/gelen-kutusu/<id>/onayla`, `POST /api/m/gelen-kutusu/<id>/reddet` (yalnız doktor); `GET /api/m/gonderdiklerim` (yalnız hemşire).
 
-- [ ] **Step 1: Failing tests** in `tests/test_inbox.py` (ctx: randevu yüklenmiş; hemşire hastayı açmış ve erişimi var; `sayfalar=["MEVCUT DURUM uykusuz"]`, `form_kodu="RH.FR.005"`):
+- [x] **Step 1: Failing tests** in `tests/test_inbox.py` (ctx: randevu yüklenmiş; hemşire hastayı açmış ve erişimi var; `sayfalar=["MEVCUT DURUM uykusuz"]`, `form_kodu="RH.FR.005"`):
   - `test_hemsire_gonderir_202_belge_yazilmaz`: 202; `SELECT count(*) FROM belge WHERE kaynak='mobil'` sonucu 0; `bekleyen_rapor` 1 satır.
   - `test_hemsire_govdedeki_doktor_id_yok_sayilir`: gövdede `doktor_id=doktor2`, `durum='onaylandi'` → rapor doktor1'in gelen kutusunda, doktor2'nin kutusu boş, `durum='bekliyor'`.
   - `test_ayni_istek_tekrari_tek_bekleyen`: ikinci istek 200, aynı `bekleyen_id`.
@@ -317,10 +317,10 @@
   - `test_doktor_kendi_hastasina_dogrudan_kaydeder_201`.
   - `test_doktor_baska_doktorun_hastasina_gonderemez_404`.
   - `test_gonderirken_metin_temizlenir`: sayfada `TC: 12345678901` → `bekleyen_rapor.sayfalar` içinde bu numara yok.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Uygula. `tests/test_mobile_report_record.py` ve `test_mobile_endpoints.py` içindeki `/raporlar` testlerinde doktorun hastası `assign_for_tests` ile atanmış olmalıdır.
-- [ ] **Step 4:** `uv run pytest -q` → PASS.
-- [ ] **Step 5: Commit** `feat: hemşire raporu doktorun gelen kutusuna düşer; onay ve red`
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Uygula. `tests/test_mobile_report_record.py` ve `test_mobile_endpoints.py` içindeki `/raporlar` testlerinde doktorun hastası `assign_for_tests` ile atanmış olmalıdır.
+- [x] **Step 4:** `uv run pytest -q` → PASS.
+- [x] **Step 5: Commit** `feat: hemşire raporu doktorun gelen kutusuna düşer; onay ve red`
 
 ### Task 9: Mobil: roller, hemşire akışı, çıkış
 
@@ -340,14 +340,14 @@
   - `TurAdimi`: yanıt `durum === 'bekliyor'` ise `onSaved` yerine "Rapor Dr. {doktor}'un onayına gönderildi" (doktor null ise "Rapor gönderildi; doktor atanınca iletilecek") gösterilir. Taslak telefondan silinir. Hasta dosyası açılmaz.
   - `GonderilenlerEkrani`: `GET /gonderdiklerim` listesi. Her satırda zaman, gizli ad, tür kodu ve durum rozeti (`Bekliyor`/`Onaylandı`/`Reddedildi`) bulunur.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `roleTabs.test.ts`: yukarıdaki üç sekme dizisi; `canViewPatients('hemsire') === false`.
   - `HastaBulFormu.test.tsx`: `bulundu:false` → bulunamadı metni; `bulundu:true` → `onSelect({id, ad})` çağrılır; 429 `ApiError` → sınır metni.
   - `TurAdimi.test.tsx`: `post` → `{durum:'bekliyor', bekleyen_id:5, doktor:'Demo Doktor'}` → "Rapor Dr. Demo Doktor'un onayına gönderildi" görünür, `onOpenFile` çağrılmaz.
-- [ ] **Step 2:** `cd mobile && npx jest` → FAIL.
-- [ ] **Step 3:** Uygula.
-- [ ] **Step 4:** `npx jest` ve `npx tsc --noEmit` → PASS.
-- [ ] **Step 5: Commit** `feat(mobil): hemşire için hasta bulma, gönderilenler ve onaya gönderme`
+- [x] **Step 2:** `cd mobile && npx jest` → FAIL.
+- [x] **Step 3:** Uygula.
+- [x] **Step 4:** `npx jest` ve `npx tsc --noEmit` → PASS.
+- [x] **Step 5: Commit** `feat(mobil): hemşire için hasta bulma, gönderilenler ve onaya gönderme`
 
 ### Task 10: Mobil: doktor gelen kutusu ve devir; admin randevu ekranları
 
@@ -364,21 +364,21 @@
   - `DoktorDegistir`: `GET /doktorlar` listesinden seçim. Onay penceresinde "Devredince bu hastayı göremeyeceksiniz." yazar. Başarılı olursa "Dosyalar" ekranına dönülür.
   - `RandevuEkrani`: "Dosya seç" (`DocumentPicker.getDocumentAsync({type: ['text/csv','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain']})`) → `client.upload('/api/m/randevular', 'dosya', …)` → sonuç sayıları ve `bulunan_sutunlar`. `baslik_bulunamadi` hatasında `adaylar` gösterilir. "Şablonu indir" sunucudan dosyayı indirip paylaşım menüsünü açar (`expo-file-system` + `Sharing`, ya da `Linking` ile sunucu adresi). "Atanmamış hastalar" listesinde her satıra doktor seçici bulunur.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `BekleyenRaporEkrani.test.tsx`: onay kutusu işaretlenmeden "Onayla ve kaydet" devre dışı; onayda `post('/api/m/gelen-kutusu/5/onayla', {form_kodu, rapor_tarihi, sayfalar, kimlik_onayi:true})`; 409 → "zaten karar verilmiş" metni.
   - `RandevuEkrani.test.tsx`: yükleme yanıtı `{eklenen:3, taninmayan_doktor:1, …}` → "3 randevu eklendi" ve "1 satırda doktor tanınmadı" görünür; `baslik_bulunamadi` → aday başlıklar görünür.
-- [ ] **Step 2:** `npx jest` → FAIL.
-- [ ] **Step 3:** Uygula.
-- [ ] **Step 4:** `npx jest` ve `npx tsc --noEmit` → PASS.
-- [ ] **Step 5: Commit** `feat(mobil): gelen kutusu, doktor devri ve randevu yükleme ekranları`
+- [x] **Step 2:** `npx jest` → FAIL.
+- [x] **Step 3:** Uygula.
+- [x] **Step 4:** `npx jest` ve `npx tsc --noEmit` → PASS.
+- [x] **Step 5: Commit** `feat(mobil): gelen kutusu, doktor devri ve randevu yükleme ekranları`
 
 ### Task 11: Yerel duman testi ve belgeler
 
 **Files:**
 - Modify: `README.md` (yeni bölüm "Hasta–doktor ataması ve hemşire akışı": roller tablosu, randevu dosyası, şablon, `TRSM_KISI_ANALIZI_TUMU`), `HANDOFF.md` (24.11.2026 bölümü), `AGENTS.md` (§5: `TRSM_KISI_ANALIZI_TUMU`, demo sayfasının yalnız doktora açık olması)
 
-- [ ] **Step 1:** `uv run pytest -q` ve `cd mobile && npx jest && npx tsc --noEmit` → hepsi PASS. Sayılar not edilir.
+- [x] **Step 1:** `uv run pytest -q` ve `cd mobile && npx jest && npx tsc --noEmit` → hepsi PASS. Sayılar not edilir.
 - [ ] **Step 2:** Yerel sunucuyu yeniden başlat (`create_schema` yeni tabloları `trsm_v2`'ye ekler). Salt-okunur kontrol: `SELECT count(*) FROM hasta_doktor`, `randevu`, `bekleyen_rapor` → 0. `belge`, `ziyaret`, `ilac_kullanimi`, `semptom_kaydi`, `hasta` sayıları HANDOFF 12.11'deki değerlerle aynı (3017 / 16988 / 18140 / 52640 / 434).
-- [ ] **Step 3:** Uç uca duman testi **`trsm_test` içinde, yeni bir şemada** (gerçek veritabanına sahte kayıt yazılmaz): `scripts/smoke_assignment_flow.py` adında bir betik oluştur (`--database-url` zorunlu, `trsm_test` dışını reddeder). Betik iki doktor, bir hemşire ve bir admin oluşturur; şablon randevu dosyasını yükler; hemşire hasta açar, raporu gönderir; doktor1 onaylar; doktor2 görmez. Her adımın HTTP kodlarını Flask test istemcisiyle yazdırır. Beklenen dizi: `200 201 202 201 404`.
-- [ ] **Step 4:** Belgeleri güncelle. HANDOFF'a açık kalanları ekle: (1) gerçek randevu dosyasının başlık satırı bekleniyor; (2) kişi düzeyindeki analizlerin açılıp açılmayacağı danışmana sorulacak; (3) Oracle'a taşınmadı; (4) mobil akış gerçek telefonda denenmedi; (5) hemşire hesapları kişiye özel açılmalı (demo `hemsire` hesabı ortak).
-- [ ] **Step 5: Commit** `docs: hasta-doktor ataması ve hemşire akışı; duman testi betiği`
+- [x] **Step 3:** Uç uca duman testi **`trsm_test` içinde, yeni bir şemada** (gerçek veritabanına sahte kayıt yazılmaz): `scripts/smoke_assignment_flow.py` adında bir betik oluştur (`--database-url` zorunlu, `trsm_test` dışını reddeder). Betik iki doktor, bir hemşire ve bir admin oluşturur; şablon randevu dosyasını yükler; hemşire hasta açar, raporu gönderir; doktor1 onaylar; doktor2 görmez. Her adımın HTTP kodlarını Flask test istemcisiyle yazdırır. Beklenen dizi: `200 201 202 201 404`.
+- [x] **Step 4:** Belgeleri güncelle. HANDOFF'a açık kalanları ekle: (1) gerçek randevu dosyasının başlık satırı bekleniyor; (2) kişi düzeyindeki analizlerin açılıp açılmayacağı danışmana sorulacak; (3) Oracle'a taşınmadı; (4) mobil akış gerçek telefonda denenmedi; (5) hemşire hesapları kişiye özel açılmalı (demo `hemsire` hesabı ortak).
+- [x] **Step 5: Commit** `docs: hasta-doktor ataması ve hemşire akışı; duman testi betiği`
