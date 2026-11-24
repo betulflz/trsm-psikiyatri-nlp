@@ -2,6 +2,7 @@ import { ApiError, kindForStatus } from './errors';
 
 export type ApiClient = {
   get<T>(path: string): Promise<T>;
+  getText(path: string): Promise<string>;
   post<T>(path: string, body: unknown): Promise<T>;
   put<T>(path: string, body: unknown): Promise<T>;
   upload<T>(path: string, body: FormData): Promise<T>;
@@ -60,8 +61,22 @@ export function createApiClient({
     throw error;
   }
 
+  async function getText(path: string): Promise<string> {
+    const token = getToken(); const headers: Record<string, string> = { Accept: 'text/plain' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let response: Response;
+    try { response = await fetchImpl(getBaseUrl().replace(/\/+$/, '') + path, { headers }); }
+    catch { throw new ApiError('ag', null, 'Sunucuya ulaşılamıyor.'); }
+    if (response.ok) return response.text();
+    let payload: any = {}; try { payload = await response.json(); } catch { /* boş hata gövdesi */ }
+    const error = new ApiError(kindForStatus(response.status), response.status, payload.hata ?? '', payload.kod, undefined, payload);
+    if (error.kind === 'yetkisiz' && path !== LOGIN_PATH) onUnauthorized();
+    throw error;
+  }
+
   return {
     get: (path) => request('GET', path),
+    getText,
     post: (path, body) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
     upload: (path, body) => request('POST', path, body, true),

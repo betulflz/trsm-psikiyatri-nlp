@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TAB_LABELS, type TabName } from '@/lib/roleTabs';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fontFamily, radius } from '@/theme/tokens';
+import { useGelenKutusu } from '@/api/hooks';
 
 const ICONS: Record<TabName, LucideIcon> = {
   ozet: LayoutGrid,
@@ -23,6 +24,7 @@ export function PillTabBar({ state, emitter, navigateToTab, visible }: BottomTab
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const routes = state.routes.filter((route) => visible.includes(route.name as TabName));
+  const inbox = useGelenKutusu();
   const focusedName = state.routes[state.index]?.name;
   return (
     <View
@@ -64,6 +66,7 @@ export function PillTabBar({ state, emitter, navigateToTab, visible }: BottomTab
               }}
             >
               <Icon size={19} strokeWidth={2.2} color={focused ? colors.onAccent : 'rgba(255,255,255,0.55)'} />
+              {name === 'gelen' && (inbox.data?.length ?? 0) > 0 && <View style={{ minWidth: 17, height: 17, borderRadius: 9, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}><Animated.Text style={{ color: '#fff', fontSize: 10 }}>{inbox.data!.length}</Animated.Text></View>}
               {focused && (
                 <Animated.Text
                   entering={FadeIn.duration(200)}

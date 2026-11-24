@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { useAuth } from '@/auth/AuthProvider';
 import { ApiError } from '@/api/errors';
 import { Button, FormField, Text } from '@/ui';
@@ -21,8 +23,17 @@ export function RandevuEkrani() {
       } else setError(e instanceof Error ? e.message : 'Dosya yüklenemedi.');
     }
   }
+  async function downloadTemplate() {
+    try {
+      const csv = await client.getText('/api/m/randevular/sablon?bicim=csv');
+      const uri = `${FileSystem.cacheDirectory}randevu_sablonu.csv`;
+      await FileSystem.writeAsStringAsync(uri, csv, { encoding: FileSystem.EncodingType.UTF8 });
+      await Sharing.shareAsync(uri, { mimeType: 'text/csv', dialogTitle: 'Randevu şablonu' });
+    } catch { Alert.alert('Şablon indirilemedi', 'Lütfen tekrar deneyin.'); }
+  }
   return <View style={{ gap: 14 }}><Text variant="title">Randevu listesi</Text><Text>CSV veya Excel dosyası yükleyin.</Text>
     <Button title="Dosya seç ve yükle" onPress={() => { void pick(); }} />
+    <Button title="Şablonu indir" variant="ghost" onPress={() => { void downloadTemplate(); }} />
     {error ? <Text>{error}</Text> : null}
     {summary && <View style={{ gap: 6 }}><Text>{summary.eklenen} randevu eklendi</Text><Text>{summary.taninmayan_doktor} satırda doktor tanınmadı</Text>
       <Text>{summary.elle_inceleme_gerekli ?? 0} ad için elle inceleme gerekli</Text><Text>{summary.eslesen_hasta} hasta eşleşti</Text>

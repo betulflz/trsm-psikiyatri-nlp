@@ -32,11 +32,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (tokenRef.current) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
       try {
         await fetch(`${urlRef.current.replace(/\/$/, '')}/api/m/cikis`, {
-          method: 'POST', headers: { Authorization: `Bearer ${tokenRef.current}`, 'Content-Type': 'application/json' }, body: '{}',
+          method: 'POST', headers: { Authorization: `Bearer ${tokenRef.current}`, 'Content-Type': 'application/json' }, body: '{}', signal: controller.signal,
         });
       } catch { /* Ağ yokken de yerel oturum silinmeli. */ }
+      finally { clearTimeout(timer); }
     }
     tokenRef.current = null;
     tokenServerRef.current = null;

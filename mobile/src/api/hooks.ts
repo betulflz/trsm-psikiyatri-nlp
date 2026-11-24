@@ -81,10 +81,10 @@ export function useKullanicilar() {
 }
 
 export function useGelenKutusu() {
-  const { client } = useAuth(); const uid = useUserKey();
-  return useQuery({ queryKey: ['gelen-kutusu', uid], queryFn: async () => (await client.get<{ raporlar: BekleyenRapor[] }>('/api/m/gelen-kutusu')).raporlar });
+  const { client, user } = useAuth(); const uid = useUserKey();
+  return useQuery({ queryKey: ['gelen-kutusu', uid], queryFn: async () => (await client.get<{ raporlar: BekleyenRapor[] }>('/api/m/gelen-kutusu')).raporlar, enabled: user?.rol === 'doktor' });
 }
 export function useGonderilenler() {
-  const { client } = useAuth(); const uid = useUserKey();
-  return useQuery({ queryKey: ['gonderilenler', uid], queryFn: async () => (await client.get<{ raporlar: GonderilenRapor[] }>('/api/m/gonderdiklerim')).raporlar });
+  const { client, user } = useAuth(); const uid = useUserKey();
+  return useQuery({ queryKey: ['gonderilenler', uid], queryFn: async () => (await client.get<{ raporlar: GonderilenRapor[] }>('/api/m/gonderdiklerim')).raporlar, enabled: user?.rol === 'hemsire' });
 }

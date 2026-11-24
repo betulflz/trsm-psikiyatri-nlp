@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
+import { router } from 'expo-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Text } from '@/ui';
@@ -10,7 +11,7 @@ export function DoktorDegistir({ hastaId }: { hastaId: number }) {
   async function transfer() {
     if (!chosen) return;
     Alert.alert('Doktoru değiştir', 'Devredince bu hastayı göremeyeceksiniz.', [
-      { text: 'Vazgeç', style: 'cancel' }, { text: 'Devret', onPress: () => { void client.put(`/api/m/hastalar/${hastaId}/doktor`, { doktor_id: chosen }).then(() => { Alert.alert('Hasta devredildi'); }).catch(() => Alert.alert('Devir başarısız')); } },
+      { text: 'Vazgeç', style: 'cancel' }, { text: 'Devret', onPress: () => { void client.put(`/api/m/hastalar/${hastaId}/doktor`, { doktor_id: chosen }).then(() => { Alert.alert('Hasta devredildi'); router.back(); }).catch(() => Alert.alert('Devir başarısız')); } },
     ]);
   }
   return <View style={{ gap: 8 }}><Text variant="label">Doktoru değiştir</Text>
