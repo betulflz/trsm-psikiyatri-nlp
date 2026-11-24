@@ -319,6 +319,18 @@ def test_hemsire_ayni_istek_kimligini_baska_hasta_icin_kullanamaz(ctx):
     assert (response.status_code, response.get_json()["kod"]) == (400, "istek_cakismasi")
 
 
+def test_gelen_kutusu_onayinda_nesne_olmayan_govde_400(ctx):
+    client, _ = ctx; nurse, doctor = _login(client, "hemsire"), _login(client, "doktor")
+    patient = client.post("/api/m/hastalar", json=YENI_HASTA, headers=nurse).get_json()["id"]
+    path = client.application.config["TRSM_TEST_DB"]
+    with closing(get_connection(path)) as conn:
+        doctor_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi='doktor'").fetchone()[0]
+        assign_for_tests(conn, patient, doctor_id)
+    pending = client.post("/api/m/raporlar", json=_rapor(patient), headers=nurse).get_json()["bekleyen_id"]
+    response = client.post(f"/api/m/gelen-kutusu/{pending}/onayla", json=["invalid"], headers=doctor)
+    assert response.status_code == 400
+
+
 def test_rapor_gecersiz_400_404(ctx):
     client, _ = ctx
     headers = _login(client, "doktor")

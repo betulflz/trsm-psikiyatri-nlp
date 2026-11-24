@@ -72,11 +72,13 @@ def get_for_doctor(conn, doktor_id, pending_id):
 
 
 def approve(conn, doctor, pending_id, body, today):
+    if not isinstance(body, dict):
+        body = {}
     row=conn.execute("SELECT hasta_id,gonderen_kullanici_id,istek_kimligi,form_kodu,onerilen_form_kodu,rapor_tarihi,sayfalar,durum FROM bekleyen_rapor WHERE id=%s FOR UPDATE",(pending_id,)).fetchone()
     if not row or not can_view_patient(conn,doctor,row[0]): return None
     patient,sender,key,code,suggested,report_date,pages,status=row
     if status != "bekliyor": raise RecordError("zaten_karar_verildi","Bu rapor için karar verilmiş.")
-    payload={"istek_kimligi":f"onay-{pending_id:08d}","hasta_id":patient,"form_kodu":(body or {}).get("form_kodu",code),"onerilen_form_kodu":suggested,"rapor_tarihi":(body or {}).get("rapor_tarihi",report_date),"sayfalar":(body or {}).get("sayfalar",pages),"kimlik_onayi":(body or {}).get("kimlik_onayi") is True}
+    payload={"istek_kimligi":f"onay-{pending_id:08d}","hasta_id":patient,"form_kodu":body.get("form_kodu",code),"onerilen_form_kodu":suggested,"rapor_tarihi":body.get("rapor_tarihi",report_date),"sayfalar":body.get("sayfalar",pages),"kimlik_onayi":body.get("kimlik_onayi") is True}
     def finalize(cur, belge_id):
         cur.execute("UPDATE bekleyen_rapor SET durum='onaylandi',belge_id=%s,karar_veren_kullanici_id=%s,karar_zamani=%s,sayfalar='[]'::jsonb WHERE id=%s",(belge_id,doctor["id"],datetime.now(timezone.utc).isoformat(timespec="seconds"),pending_id))
         log_action(conn,doctor["id"],"rapor_onayladi",patient)
