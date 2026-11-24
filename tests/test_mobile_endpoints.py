@@ -85,7 +85,7 @@ def test_missing_or_bad_token_is_401(ctx, header):
 
 def test_token_for_deleted_user_is_401(ctx):
     client, _ = ctx
-    token = issue_token(make_serializer(SECRET), 999)
+    token = issue_token(make_serializer(SECRET), 999, 0)
     assert client.get("/api/m/ben", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 

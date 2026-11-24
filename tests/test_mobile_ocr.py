@@ -128,14 +128,14 @@ def api(monkeypatch, jobs):
     # OCR veri tabanına yazmaz; yalnızca oturum/rol doğrulaması için bağlantı kullanır.
     monkeypatch.setattr(blueprint, "get_connection", lambda _: MagicMock())
     monkeypatch.setattr(blueprint, "create_schema", lambda _: None)
-    monkeypatch.setattr(blueprint, "get_user", lambda _, uid: {"id": uid, "rol": "admin" if uid == 2 else "doktor"})
+    monkeypatch.setattr(blueprint, "get_user", lambda _, uid: {"id": uid, "rol": "admin" if uid == 2 else "doktor", "oturum_surumu": 0})
     app = Flask(__name__)
     app.register_blueprint(blueprint.create_mobile_blueprint("fake", "secret", ocr_queue=jobs))
     return app.test_client()
 
 
 def headers(uid=1):
-    return {"Authorization": "Bearer " + issue_token(make_serializer("secret"), uid)}
+    return {"Authorization": "Bearer " + issue_token(make_serializer("secret"), uid, 0)}
 
 
 def test_endpoint_auth_and_validation(api):

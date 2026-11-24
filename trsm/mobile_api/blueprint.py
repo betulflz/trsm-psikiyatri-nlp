@@ -1,4 +1,5 @@
 """Psikord mobil uygulamasının /api/m uç noktaları."""
+import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -10,12 +11,13 @@ from trsm.db import create_schema, get_connection
 from trsm.mobile_api import queries
 from trsm.mobile_api.errors import RecordError
 from trsm.mobile_api.ocr import MAX_IMAGE_BYTES, OcrError, OcrQueue, parse_crop
-from trsm.mobile_api.auth import issue_token, make_serializer, read_token
+from trsm.mobile_api.audit import log_action, now_iso
+from trsm.mobile_api.auth import TOKEN_MAX_AGE_HEMSIRE, issue_token, make_serializer, read_token
 from trsm.mobile_api.login_limit import LoginLimiter, client_source
 from trsm.mobile_api.patients import create_patient
 from trsm.mobile_api.report_record import MAX_ISTEK_BAYT, save_report, validate_pages
 from trsm.ocr_rows import suggest_form_code
-from trsm.mobile_api.users import authenticate, get_user, list_users
+from trsm.mobile_api.users import authenticate, bump_session, get_user, list_users
 
 CLINICAL_ROLES = ("doktor", "hemsire")
 DEFAULT_NOTE_LIMIT = 20
@@ -75,11 +77,17 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
             def wrapper(*args, **kwargs):
                 header = request.headers.get("Authorization", "")
                 token = header[len("Bearer "):] if header.startswith("Bearer ") else ""
-                user_id = read_token(serializer, token) if token else None
+                parsed = read_token(serializer, token) if token else None
                 user = None
-                if user_id is not None:
+                if parsed is not None:
+                    user_id, version, issued = parsed
                     with connect() as conn:
                         user = get_user(conn, user_id)
+                    if user is not None and (
+                        user["oturum_surumu"] != version
+                        or (user["rol"] == "hemsire" and time.time() - issued > TOKEN_MAX_AGE_HEMSIRE)
+                    ):
+                        user = None
                 if user is None:
                     return _error(401, "oturum_gecersiz", "Oturum geçersiz ya da süresi doldu.")
                 if roles and user["rol"] not in roles:
@@ -113,7 +121,20 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
             limiter.failed(username, source)
             return _error(401, "hatali_giris", "Kullanıcı adı ya da şifre hatalı.")
         limiter.succeeded(username, source)
-        return jsonify({"token": issue_token(serializer, user["id"]), "kullanici": _public(user)})
+        return jsonify({"token": issue_token(serializer, user["id"], user["oturum_surumu"]), "kullanici": _public(user)})
+
+    @bp.post("/cikis")
+    @requires()
+    def logout():
+        user = g.mobil_kullanici
+        with connect() as conn:
+            bump_session(conn, user["id"])
+            if user["rol"] == "hemsire":
+                now = now_iso()
+                conn.execute("UPDATE hemsire_erisim SET bitis = %s WHERE hemsire_id = %s AND bitis > %s", (now, user["id"], now))
+            log_action(conn, user["id"], "cikis")
+            conn.commit()
+        return jsonify({"durum": "ok"})
 
     @bp.get("/ben")
     @requires()

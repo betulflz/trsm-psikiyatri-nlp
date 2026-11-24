@@ -60,8 +60,9 @@ from trsm.mobile_api.auth import issue_token, load_or_create_secret, make_serial
 
 def test_token_roundtrip_and_rejections():
     serializer = make_serializer("anahtar")
-    token = issue_token(serializer, 7)
-    assert read_token(serializer, token) == 7
+    token = issue_token(serializer, 7, 3)
+    uid, version, issued = read_token(serializer, token)
+    assert (uid, version) == (7, 3) and issued > 0
     assert read_token(make_serializer("baska"), token) is None
     assert read_token(serializer, "bozuk.token") is None
     assert read_token(serializer, token, max_age=-1) is None  # süresi dolmuş

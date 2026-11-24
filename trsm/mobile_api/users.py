@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from werkzeug.security import check_password_hash, generate_password_hash
 
 ROLLER = ("admin", "doktor", "hemsire")
-_KEYS = ("id", "kullanici_adi", "ad_soyad", "rol", "sifre_hash", "google_sub", "google_eposta")
+_KEYS = ("id", "kullanici_adi", "ad_soyad", "rol", "sifre_hash", "google_sub", "google_eposta", "oturum_surumu", "randevu_adi")
 _SELECT = "SELECT " + ", ".join(_KEYS) + " FROM kullanici"
 
 
@@ -46,3 +46,8 @@ def get_user(conn, user_id):
 
 def list_users(conn):
     return [_to_user(row) for row in conn.execute(_SELECT + " ORDER BY id")]
+
+
+def bump_session(conn, user_id):
+    """Kullanıcının bütün eski token'larını geçersiz kılar; commit etmez."""
+    conn.execute("UPDATE kullanici SET oturum_surumu = oturum_surumu + 1 WHERE id = %s", (user_id,))
