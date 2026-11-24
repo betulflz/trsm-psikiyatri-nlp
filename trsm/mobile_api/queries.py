@@ -92,12 +92,14 @@ def summary(conn, threshold):
     }
 
 
-def list_patients(conn, today):
+def list_patients(conn, today, only_ids=None):
     dates_by_patient = {}
     for patient_id, tarih in conn.execute("SELECT hasta_id, tarih FROM ziyaret ORDER BY id"):
         dates_by_patient.setdefault(patient_id, []).append(_parse_iso(tarih))
     patients = []
     for patient_id, name, gender, birth in conn.execute("SELECT id, COALESCE(ad_soyad, dosya_adi), cinsiyet, dogum_tarihi FROM hasta ORDER BY id"):
+        if only_ids is not None and patient_id not in only_ids:
+            continue
         dates = dates_by_patient.get(patient_id, [])
         dated = [d for d in dates if d is not None]
         patients.append({

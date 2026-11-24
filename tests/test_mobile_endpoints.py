@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from flask import Flask
 
-from tests.mobile_fixtures import build_fixture_db
+from tests.mobile_fixtures import assign_for_tests, build_fixture_db
 from tests.pg import fresh_database_url
 from trsm.db import get_connection
 from trsm.mobile_api import create_mobile_blueprint
@@ -27,6 +27,9 @@ def ctx():
     with closing(get_connection(path)) as conn:
         for role in ("doktor", "hemsire", "admin"):
             ensure_user(conn, role, f"Demo {role}", role, f"{role}-sifre")
+        doctor_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi = 'doktor'").fetchone()[0]
+        for key in ("ayse", "ismail", "bos"):
+            assign_for_tests(conn, ids[key], doctor_id)
     return app.test_client(), ids
 
 
@@ -96,6 +99,10 @@ def test_token_for_deleted_user_is_401(ctx):
     ("admin", "/api/m/hastalar/1/notlar", 403),
     ("doktor", "/api/m/sistem", 403),
     ("hemsire", "/api/m/kullanicilar", 403),
+    ("hemsire", "/api/m/ozet", 403),
+    ("hemsire", "/api/m/hastalar/1", 403),
+    ("hemsire", "/api/m/hastalar/1/notlar", 403),
+    ("hemsire", "/api/m/hastalar/1/belgeler", 403),
     ("doktor", "/api/m/ozet", 200),
     ("hemsire", "/api/m/hastalar", 200),
     ("admin", "/api/m/sistem", 200),

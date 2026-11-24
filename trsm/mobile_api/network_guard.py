@@ -3,7 +3,7 @@ import hashlib
 import os
 import time
 
-from flask import jsonify, request
+from flask import g, jsonify, request
 
 from trsm.mobile_api.login_limit import LoginLimiter, client_source
 
@@ -27,7 +27,8 @@ def restrict_legacy_to_loopback(app, authenticate=None, limiter=None):
     """Dışarıdan gelen istekler /api/m altına serbestçe, geri kalanına yalnızca girişle ulaşır.
 
     ``authenticate(kullanici_adi, sifre)`` verilmezse dışarıya tamamen kapalıdır (403).
-    Verilirse tarayıcı HTTP Basic ile mobil hesap bilgilerini sorar.
+    Verilirse tarayıcı HTTP Basic ile mobil hesap bilgilerini sorar. Kullanıcı sözlüğü (``id`` anahtarlı)
+    dönerse kimliği ``g.demo_kullanici_id`` olur; yerel ya da kimliksiz erişimde ``None`` kalır.
     """
     accepted = {}
     limiter = limiter or LoginLimiter()
@@ -38,22 +39,28 @@ def restrict_legacy_to_loopback(app, authenticate=None, limiter=None):
             return None
         key = hashlib.sha256(f"{auth.username}\0{auth.password}".encode()).hexdigest()
         now = time.time()
-        if accepted.get(key, 0) > now:
+        cached = accepted.get(key)
+        if cached and cached[0] > now:
+            g.demo_kullanici_id = cached[1]
             return True
         source = client_source()
         if limiter.locked(auth.username, source):
             return "kilitli"
-        if not authenticate(auth.username, auth.password):
+        user = authenticate(auth.username, auth.password)
+        if not user:
             limiter.failed(auth.username, source)
             return False
         limiter.succeeded(auth.username, source)
+        user_id = user.get("id") if isinstance(user, dict) else None
+        g.demo_kullanici_id = user_id
         if len(accepted) >= LOGIN_CACHE_MAX:
             accepted.clear()
-        accepted[key] = now + LOGIN_CACHE_SECONDS  # şifre özeti her istekte yeniden hesaplanmasın
+        accepted[key] = (now + LOGIN_CACHE_SECONDS, user_id)  # şifre özeti her istekte yeniden hesaplanmasın
         return True
 
     @app.before_request
     def _guard():
+        g.demo_kullanici_id = None
         if request.path.startswith(MOBILE_PREFIX) or is_local_request():
             return None
         if authenticate is None:

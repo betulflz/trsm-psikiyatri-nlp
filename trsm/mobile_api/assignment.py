@@ -176,3 +176,17 @@ def store_appointments(conn, parsed, uploader_id, today):
     }
     log_action(conn, uploader_id, "randevu_yukledi", ayrinti={k: v for k, v in summary.items() if k != "bulunan_sutunlar"})
     return summary
+
+
+def visible_person_filter(conn, user_id, env):
+    """Kişi düzeyindeki demo analizlerinde görünür hasta kimlikleri; None = süzme yok.
+
+    Oturum yoksa (yalnız yerel geliştirme) ya da TRSM_KISI_ANALIZI_TUMU=1 ise süzülmez;
+    aksi halde doktor yalnız kendi hastalarını görür."""
+    if user_id is None or env.get("TRSM_KISI_ANALIZI_TUMU") == "1":
+        return None
+    return own_patient_ids(conn, user_id)
+
+
+def filter_candidates(rows, allowed_ids):
+    return list(rows) if allowed_ids is None else [row for row in rows if row["hasta_id"] in allowed_ids]

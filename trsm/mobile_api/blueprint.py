@@ -15,7 +15,9 @@ from trsm.mobile_api.appointment_file import (
     MAX_BYTES as APPOINTMENT_MAX_BYTES, AppointmentFileError, fold_doctor_name, parse_appointment_file,
     template_csv, template_xlsx,
 )
-from trsm.mobile_api.assignment import assign, can_view_patient, doctor_name, store_appointments, unassigned_patient_ids
+from trsm.mobile_api.assignment import (
+    apply_appointment, assign, can_view_patient, doctor_name, own_patient_ids, store_appointments, unassigned_patient_ids,
+)
 from trsm.mobile_api.errors import RecordError
 from trsm.mobile_api.ocr import MAX_IMAGE_BYTES, OcrError, OcrQueue, parse_crop
 from trsm.mobile_api.audit import log_action, now_iso
@@ -154,7 +156,7 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         return jsonify(_public(g.mobil_kullanici))
 
     @bp.get("/ozet")
-    @requires(*CLINICAL_ROLES)
+    @requires("doktor")
     def overview():
         with connect() as conn:
             return jsonify(queries.summary(conn, confidence_threshold))
@@ -184,7 +186,10 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         try:
             body = request.get_json(silent=True)
             with connect() as conn:
-                return jsonify(create_patient(conn, body if isinstance(body, dict) else {}, today())), 201
+                created = create_patient(conn, body if isinstance(body, dict) else {}, today())
+                apply_appointment(conn, created["id"], g.mobil_kullanici, today())
+                conn.commit()
+                return jsonify(created), 201
         except RecordError as exc:
             if exc.code == "hasta_var":
                 response, status = _error(409, exc.code, str(exc))
@@ -225,21 +230,24 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         return jsonify(result), 200 if result["tekrar"] else 201
 
     @bp.get("/hastalar/<int:patient_id>/belgeler")
-    @requires(*CLINICAL_ROLES)
+    @requires("doktor")
     def patient_documents_view(patient_id):
         if patient_id > MAX_INT_ARG:
             return _error(404, "dosya_yok", "Dosya bulunamadı.")
         with connect() as conn:
-            if conn.execute("SELECT 1 FROM hasta WHERE id = %s", (patient_id,)).fetchone() is None:
+            if not can_view_patient(conn, g.mobil_kullanici, patient_id):
                 return _error(404, "dosya_yok", "Dosya bulunamadı.")
             return jsonify({"belgeler": queries.patient_documents(conn, patient_id)})
 
     @bp.get("/belgeler/<int:belge_id>")
-    @requires(*CLINICAL_ROLES)
+    @requires("doktor")
     def document_view(belge_id):
         if belge_id > MAX_INT_ARG:
             return _error(404, "belge_yok", "Belge bulunamadı.")
         with connect() as conn:
+            owner = conn.execute("SELECT hasta_id FROM belge WHERE id = %s", (belge_id,)).fetchone()
+            if owner is None or not can_view_patient(conn, g.mobil_kullanici, owner[0]):
+                return _error(404, "belge_yok", "Belge bulunamadı.")
             detail = queries.document_detail(conn, belge_id)
         if detail is None:
             return _error(404, "belge_yok", "Belge bulunamadı.")
@@ -256,22 +264,27 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     @bp.get("/hastalar")
     @requires(*CLINICAL_ROLES)
     def patients():
+        user = g.mobil_kullanici
         with connect() as conn:
-            return jsonify({"hastalar": queries.list_patients(conn, today())})
+            # Doktor yalnız kendi hastalarını görür; hemşirenin penceresi Task 7'de gelir (şimdilik boş).
+            own = own_patient_ids(conn, user["id"]) if user["rol"] == "doktor" else set()
+            return jsonify({"hastalar": queries.list_patients(conn, today(), only_ids=own)})
 
     @bp.get("/hastalar/<int:patient_id>")
-    @requires(*CLINICAL_ROLES)
+    @requires("doktor")
     def patient(patient_id):
         if patient_id > MAX_INT_ARG:
             return _error(404, "dosya_yok", "Dosya bulunamadı.")
         with connect() as conn:
+            if not can_view_patient(conn, g.mobil_kullanici, patient_id):
+                return _error(404, "dosya_yok", "Dosya bulunamadı.")
             detail = queries.patient_detail(conn, patient_id, today(), confidence_threshold)
         if detail is None:
             return _error(404, "dosya_yok", "Dosya bulunamadı.")
         return jsonify(detail)
 
     @bp.get("/hastalar/<int:patient_id>/notlar")
-    @requires(*CLINICAL_ROLES)
+    @requires("doktor")
     def notes(patient_id):
         if patient_id > MAX_INT_ARG:
             return _error(404, "dosya_yok", "Dosya bulunamadı.")
@@ -281,7 +294,7 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         except ValueError:
             return _error(400, "gecersiz_parametre", "Sayfalama parametreleri sayı olmalı.")
         with connect() as conn:
-            if conn.execute("SELECT 1 FROM hasta WHERE id = %s", (patient_id,)).fetchone() is None:
+            if not can_view_patient(conn, g.mobil_kullanici, patient_id):
                 return _error(404, "dosya_yok", "Dosya bulunamadı.")
             try:
                 page = queries.patient_notes(conn, patient_id, confidence_threshold, before_id, limit)

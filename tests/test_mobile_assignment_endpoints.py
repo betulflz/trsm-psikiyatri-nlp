@@ -107,7 +107,6 @@ def test_doktor_kendi_hastasini_devreder(ctx):
         assert conn.execute("SELECT atama_sekli FROM hasta_doktor WHERE bitis IS NULL").fetchone()[0] == "degistirildi"
 
 
-@pytest.mark.xfail(strict=True, reason="Task 6: doktor görünürlüğü")
 def test_devirden_sonra_eski_doktor_goremez(ctx):
     client, path, ids = ctx
     _give(path, ids["ayse"], "doktor")
