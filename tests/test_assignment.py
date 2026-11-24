@@ -205,3 +205,34 @@ def test_can_view_patient(db):
     assert not can_view_patient(conn, {"id": users["n"], "rol": "hemsire"}, hasta)
     assign(conn, hasta, users["d2"], "degistirildi", users["d1"])
     assert not can_view_patient(conn, doctor1, hasta) and can_view_patient(conn, doctor2, hasta)
+
+
+def test_ayni_adli_iki_hasta_tarihsiz_randevu_atanmaz(db):
+    conn, users = db
+    _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, None)])
+    first, second = _patient(conn), _patient(conn, birth="05.05.1960")
+    assert apply_appointment(conn, first, _actor(users), TODAY) is None
+    assert apply_appointment(conn, second, _actor(users), TODAY) is None
+
+
+def test_ayni_adli_iki_hasta_tarihli_randevu_dogum_tarihiyle_ayirir(db):
+    conn, users = db
+    _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, date(1980, 2, 1))])
+    right, other = _patient(conn), _patient(conn, birth="05.05.1960")
+    assert apply_appointment(conn, other, _actor(users), TODAY) is None
+    assert apply_appointment(conn, right, _actor(users), TODAY) == users["d1"]
+
+
+def test_baska_hastaya_baglanmis_randevu_ikinci_hastaya_atanmaz(db):
+    conn, users = db
+    _store(conn, users, [("Deneme Örnekoğlu", "Demo Bir", TODAY, date(1980, 2, 1))])
+    first, duplicate = _patient(conn), _patient(conn)  # aynı ad ve doğum tarihi
+    assert apply_appointment(conn, first, _actor(users), TODAY) == users["d1"]
+    assert apply_appointment(conn, duplicate, _actor(users), TODAY) is None
+
+
+def test_yeniden_yuklemede_taninmayan_doktorlu_satir_eski_gunu_temizler(db):
+    conn, users = db
+    _store(conn, users, [("Eski Kayıt", "Demo Bir", TODAY, None)])
+    _store(conn, users, [("Yeni Kayıt", "Dr. Yok Böyle", TODAY, None)])
+    assert conn.execute("SELECT count(*) FROM randevu").fetchone()[0] == 0

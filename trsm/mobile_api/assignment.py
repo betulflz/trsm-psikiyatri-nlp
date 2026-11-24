@@ -44,21 +44,41 @@ def patient_match_name(conn, hasta_id):
     return (_fold_name(name), parse_birth_date(dogum)) if name else None
 
 
+def _same_name_patients(conn, name):
+    count = 0
+    for ad_soyad, dosya_adi in conn.execute("SELECT ad_soyad, dosya_adi FROM hasta"):
+        candidate = ad_soyad or (dosya_adi if dosya_adi and not dosya_adi.startswith(MOBIL_ONEK) else None)
+        if candidate and _fold_name(candidate) == name:
+            count += 1
+    return count
+
+
 def find_appointment(conn, hasta_id, today):
     """(randevu_id, doktor_id) ya da None. Bugünün randevuları varsa yalnız onlara, yoksa dünküne bakılır;
-    eşleşen randevular tek bir doktora aitse sonuç verilir."""
+    eşleşen randevular tek bir doktora aitse sonuç verilir.
+
+    Kimlik ayırt edicisi olmadan atama yapılmaz: randevuda doğum tarihi yoksa yalnız adı bu ada
+    sahip TEK hasta varsa eşleşir; başka bir hastaya bağlanmış randevu satırı yeniden kullanılmaz."""
     info = patient_match_name(conn, hasta_id)
     if info is None:
         return None
     name, birth = info
+    same_name = None  # yalnız tarihsiz randevu çıkarsa hesaplanır
     for day in (today, today - timedelta(days=1)):
         matches = []
         for randevu_id, doktor_id, dogum in conn.execute(
-            "SELECT id, doktor_id, dogum_tarihi FROM randevu WHERE tarih = %s AND ad_soyad_katli = %s ORDER BY id DESC",
-            (day.isoformat(), name),
+            """SELECT id, doktor_id, dogum_tarihi FROM randevu
+               WHERE tarih = %s AND ad_soyad_katli = %s AND (hasta_id IS NULL OR hasta_id = %s) ORDER BY id DESC""",
+            (day.isoformat(), name, hasta_id),
         ):
-            if dogum is not None and (birth is None or date.fromisoformat(dogum) != birth):
-                continue
+            if dogum is not None:
+                if birth is None or date.fromisoformat(dogum) != birth:
+                    continue
+            else:
+                if same_name is None:
+                    same_name = _same_name_patients(conn, name)
+                if same_name != 1:
+                    continue
             matches.append((randevu_id, doktor_id))
         if matches:
             return matches[0] if len({d for _, d in matches}) == 1 else None
@@ -137,7 +157,9 @@ def store_appointments(conn, parsed, uploader_id, today):
             unknown += 1
             continue
         prepared.append((row, doktor_id, (row.tarih or today).isoformat()))
-    for day in {day for _, _, day in prepared}:
+    # Silme kapsamı yüklenen dosyanın kendi günleridir (doktoru tanınmayan satırlar dahil):
+    # eski, eşleşmemiş satırlar yeni listede yoksa bayat kalıp yanlış atama üretmesin.
+    for day in {(row.tarih or today).isoformat() for row in parsed.rows}:
         conn.execute("DELETE FROM randevu WHERE tarih = %s AND hasta_id IS NULL", (day,))
     now = now_iso()
     for row, doktor_id, day in prepared:

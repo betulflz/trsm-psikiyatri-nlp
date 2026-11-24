@@ -46,7 +46,7 @@ def test_login_success_and_me(ctx):
     response = client.post("/api/m/giris", json={"kullanici_adi": "doktor", "sifre": "doktor-sifre"})
     body = response.get_json()
     assert body["kullanici"] == {
-        "id": 1, "kullanici_adi": "doktor", "ad_soyad": "Demo doktor", "rol": "doktor", "google_bagli": False,
+        "id": 1, "kullanici_adi": "doktor", "ad_soyad": "Demo doktor", "rol": "doktor", "google_bagli": False, "randevu_adi": None,
     }
     me = client.get("/api/m/ben", headers={"Authorization": f"Bearer {body['token']}"})
     assert me.get_json()["rol"] == "doktor"
