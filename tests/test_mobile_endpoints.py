@@ -331,6 +331,39 @@ def test_gelen_kutusu_onayinda_nesne_olmayan_govde_400(ctx):
     assert response.status_code == 400
 
 
+def test_karar_verilmis_hemsire_raporu_tekrar_gonderilince_bekliyor_demez(ctx):
+    client, _ = ctx; nurse, doctor = _login(client, "hemsire"), _login(client, "doktor")
+    patient = client.post("/api/m/hastalar", json=YENI_HASTA, headers=nurse).get_json()["id"]
+    path = client.application.config["TRSM_TEST_DB"]
+    with closing(get_connection(path)) as conn:
+        doctor_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi='doktor'").fetchone()[0]
+        assign_for_tests(conn, patient, doctor_id)
+    payload = _rapor(patient)
+    sent = client.post("/api/m/raporlar", json=payload, headers=nurse)
+    pending = sent.get_json()["bekleyen_id"]
+    assert client.post(f"/api/m/gelen-kutusu/{pending}/reddet", json={}, headers=doctor).status_code == 200
+    retry = client.post("/api/m/raporlar", json=payload, headers=nurse)
+    assert retry.status_code == 409
+    assert retry.get_json()["kod"] == "zaten_karar_verildi"
+
+
+def test_onay_anahtari_belgeyle_cakissa_bekleyen_satir_yine_kapanir(ctx):
+    client, _ = ctx; nurse, doctor = _login(client, "hemsire"), _login(client, "doktor")
+    patient = client.post("/api/m/hastalar", json=YENI_HASTA, headers=nurse).get_json()["id"]
+    path = client.application.config["TRSM_TEST_DB"]
+    with closing(get_connection(path)) as conn:
+        doctor_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi='doktor'").fetchone()[0]
+        assign_for_tests(conn, patient, doctor_id)
+    payload = _rapor(patient)
+    pending = client.post("/api/m/raporlar", json=payload, headers=nurse).get_json()["bekleyen_id"]
+    collision = client.post("/api/m/raporlar", json=_rapor(patient, istek_kimligi=f"onay-{pending:08d}"), headers=doctor)
+    assert collision.status_code == 201
+    approved = client.post(f"/api/m/gelen-kutusu/{pending}/onayla", json={"kimlik_onayi": True}, headers=doctor)
+    assert approved.status_code == 201
+    with closing(get_connection(path)) as conn:
+        assert conn.execute("SELECT durum FROM bekleyen_rapor WHERE id=%s", (pending,)).fetchone()[0] == "onaylandi"
+
+
 def test_rapor_gecersiz_400_404(ctx):
     client, _ = ctx
     headers = _login(client, "doktor")

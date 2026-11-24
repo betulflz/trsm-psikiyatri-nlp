@@ -1,5 +1,6 @@
 """Hemşire raporlarını doktor onayına taşır; onaylanan belgeler ortak kayıt yolunu kullanır."""
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from psycopg.types.json import Jsonb
@@ -34,14 +35,16 @@ def submit(conn, body, user, today):
         pending_id = row[0]
     else:
         existing = conn.execute(
-            "SELECT id,hasta_id,form_kodu FROM bekleyen_rapor WHERE gonderen_kullanici_id=%s AND istek_kimligi=%s",
+            "SELECT id,hasta_id,form_kodu,durum FROM bekleyen_rapor WHERE gonderen_kullanici_id=%s AND istek_kimligi=%s",
             (uid, data["istek_kimligi"]),
         ).fetchone()
         if existing is None:
             raise RecordError("istek_cakismasi", "İstek kimliği kullanılamıyor; yeni bir kimlikle tekrar deneyin.")
-        pending_id, existing_patient, existing_code = existing
+        pending_id, existing_patient, existing_code, existing_status = existing
         if existing_patient != patient_id or existing_code != data["form_kodu"]:
             raise RecordError("istek_cakismasi", "Bu istek kimliği başka bir rapor için kullanılmış; yeni bir kimlikle tekrar deneyin.")
+        if existing_status != "bekliyor":
+            raise RecordError("zaten_karar_verildi", "Bu rapor için zaten karar verilmiş.")
     log_action(conn, uid, "rapor_gonderdi", patient_id)
     conn.commit()
     return {"durum": "bekliyor", "bekleyen_id": pending_id, "doktor": doctor_name(conn, current_doctor(conn, patient_id))}, 202 if created else 200
@@ -78,7 +81,7 @@ def approve(conn, doctor, pending_id, body, today):
     if not row or not can_view_patient(conn,doctor,row[0]): return None
     patient,sender,key,code,suggested,report_date,pages,status=row
     if status != "bekliyor": raise RecordError("zaten_karar_verildi","Bu rapor için karar verilmiş.")
-    payload={"istek_kimligi":f"onay-{pending_id:08d}","hasta_id":patient,"form_kodu":body.get("form_kodu",code),"onerilen_form_kodu":suggested,"rapor_tarihi":body.get("rapor_tarihi",report_date),"sayfalar":body.get("sayfalar",pages),"kimlik_onayi":body.get("kimlik_onayi") is True}
+    payload={"istek_kimligi":f"onay-{uuid.uuid4().hex}","hasta_id":patient,"form_kodu":body.get("form_kodu",code),"onerilen_form_kodu":suggested,"rapor_tarihi":body.get("rapor_tarihi",report_date),"sayfalar":body.get("sayfalar",pages),"kimlik_onayi":body.get("kimlik_onayi") is True}
     def finalize(cur, belge_id):
         cur.execute("UPDATE bekleyen_rapor SET durum='onaylandi',belge_id=%s,karar_veren_kullanici_id=%s,karar_zamani=%s,sayfalar='[]'::jsonb WHERE id=%s",(belge_id,doctor["id"],datetime.now(timezone.utc).isoformat(timespec="seconds"),pending_id))
         log_action(conn,doctor["id"],"rapor_onayladi",patient)

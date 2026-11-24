@@ -227,7 +227,8 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         except RequestEntityTooLarge:
             return _error(413, "istek_buyuk", "Gönderilen metin çok büyük.")
         except RecordError as exc:
-            return _error(403 if exc.code == "erisim_yok" else 400, exc.code, str(exc))
+            status = 403 if exc.code == "erisim_yok" else 409 if exc.code == "zaten_karar_verildi" else 400
+            return _error(status, exc.code, str(exc))
         if isinstance(result, tuple):
             return jsonify(result[0]), result[1]
         return jsonify(result), status
