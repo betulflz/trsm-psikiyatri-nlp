@@ -49,16 +49,16 @@
   - Ek indeksler: `idx_hasta_doktor_doktor ON hasta_doktor (doktor_id) WHERE bitis IS NULL`, `idx_bekleyen_hasta ON bekleyen_rapor (hasta_id) WHERE durum = 'bekliyor'`.
   - `CREATE TABLE` sırası FK bağımlılığına göre: `randevu` `hasta_doktor`'dan önce gelmeli.
 
-- [ ] **Step 1: Failing tests** in `tests/test_assignment_schema.py` (`fresh_connection()` + `create_schema`):
+- [x] **Step 1: Failing tests** in `tests/test_assignment_schema.py` (`fresh_connection()` + `create_schema`):
   - `test_yeni_tablolar_ve_sutunlar_var`: beş tablonun var olduğu, `kullanici` sütunlarında `randevu_adi` ve `oturum_surumu`, `belge` sütunlarında `gonderen_kullanici_id` bulunduğu.
   - `test_hastanin_tek_gecerli_doktoru_olur`: aynı `hasta_id` için `bitis IS NULL` iki satır → `UniqueViolation`; biri `bitis` doluysa sorun çıkmaz.
   - `test_atama_sekli_ve_durum_kisitlari`: `atama_sekli='uydurma'` → `CheckViolation`; `bekleyen_rapor.durum='uydurma'` → `CheckViolation`; `hemsire_erisim.neden='uydurma'` → `CheckViolation`.
   - `test_ayni_gonderen_ayni_istek_tek_bekleyen`: `(gonderen_kullanici_id, istek_kimligi)` ikinci kez → `UniqueViolation`.
   - `test_sema_iki_kez_uygulanabilir`: `create_schema` iki kez çalıştırıldığında hata vermez; var olan kullanıcı için `oturum_surumu = 0` döner.
-- [ ] **Step 2:** `uv run pytest tests/test_assignment_schema.py -q` → FAIL.
-- [ ] **Step 3:** Ekle: `trsm/schema.sql` (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE … ADD COLUMN IF NOT EXISTS`).
-- [ ] **Step 4:** `uv run pytest -q` → hepsi PASS (448 + yeni).
-- [ ] **Step 5: Commit** `feat: hasta-doktor ataması, hemşire erişimi ve gelen kutusu şeması`
+- [x] **Step 2:** `uv run pytest tests/test_assignment_schema.py -q` → FAIL.
+- [x] **Step 3:** Ekle: `trsm/schema.sql` (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE … ADD COLUMN IF NOT EXISTS`).
+- [x] **Step 4:** `uv run pytest -q` → hepsi PASS (448 + yeni).
+- [x] **Step 5: Commit** `feat: hasta-doktor ataması, hemşire erişimi ve gelen kutusu şeması`
 
 ### Task 2: Oturum sürümü, çıkış, rol bazlı token ömrü, iz kaydı
 
@@ -78,17 +78,17 @@
   - `requires`: token `sv` ≠ `user["oturum_surumu"]` → 401. Rol `hemsire` ve token yaşı > `TOKEN_MAX_AGE_HEMSIRE` → 401. Mesajlar bugünkü `oturum_gecersiz` ile aynı.
   - `POST /api/m/cikis` (`requires()`): `bump_session`, kullanıcı hemşireyse açık `hemsire_erisim` satırlarının `bitis` alanını "şimdi" yapar (SQL'i Task 7'de `nurse_access.close_all`'a taşınacak; burada doğrudan `UPDATE` yazılır), `log_action(..., "cikis")`, commit, `{"durum": "ok"}` döner.
 
-- [ ] **Step 1: Failing tests** in `tests/test_mobile_auth_session.py` (ctx fixture `test_mobile_endpoints.py`'deki gibi; `_login` yardımcı fonksiyonunu kopyala):
+- [x] **Step 1: Failing tests** in `tests/test_mobile_auth_session.py` (ctx fixture `test_mobile_endpoints.py`'deki gibi; `_login` yardımcı fonksiyonunu kopyala):
   - `test_cikistan_sonra_eski_token_401`: doktor giriş yapar → `POST /cikis` 200 → aynı token'la `GET /ben` 401.
   - `test_cikis_hemsire_erisimini_kapatir`: hemşire için elle bir `hemsire_erisim` satırı (`bitis` = şimdi+8 saat) eklenir → `/cikis` → satırın `bitis` değeri ≤ şimdi.
   - `test_hemsire_tokeni_8_saatte_doluyor`: `serializer.dumps` ile 9 saat öncesine tarihlenmiş hemşire token'ı (`itsdangerous` `TimestampSigner.get_timestamp`'i `monkeypatch` ile) → 401. Aynı yaşta doktor token'ı → 200.
   - `test_eski_bicim_token_reddedilir`: `serializer.dumps({"uid": id})` → 401.
   - `test_log_action_bilinmeyen_islem`: `ValueError`.
   - `test_cikis_iz_kaydina_yazilir`: `islem_kaydi` tablosunda `islem='cikis'` satırı 1, `hasta_id` NULL.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Uygula. Mevcut testlerde `issue_token(serializer, id)` çağrıları varsa `issue_token(serializer, id, 0)` yapılır.
-- [ ] **Step 4:** `uv run pytest -q` → PASS.
-- [ ] **Step 5: Commit** `feat(mobil): oturum sürümü, çıkış ve hemşire için 8 saatlik token`
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Uygula. Mevcut testlerde `issue_token(serializer, id)` çağrıları varsa `issue_token(serializer, id, 0)` yapılır.
+- [x] **Step 4:** `uv run pytest -q` → PASS.
+- [x] **Step 5: Commit** `feat(mobil): oturum sürümü, çıkış ve hemşire için 8 saatlik token`
 
 ### Task 3: Randevu dosyası okuyucusu ve şablon
 
@@ -110,7 +110,7 @@
   - `template_csv() -> bytes` (UTF-8 BOM, `;` ayraç, başlık `Randevu Tarihi;Hasta Adı Soyadı;Doğum Tarihi;Hekim`, 3 sahte satır: `Deneme Örnekoğlu`, `Test Kişioğlu`, `Örnek Sahteoğlu`, doktor `Uzm. Dr. Demo Doktor`) ve `template_xlsx() -> bytes` (aynı içerik).
 - Kurallar: Başlık satırı, ilk 15 satırda `ad_soyad` (ya da `ad`+`soyad`) **ve** `doktor` alanlarının eşlendiği ilk satırdır. `tarih` sütunu yoksa `AppointmentRow.tarih = None` (yükleme günü, Task 5'te doldurulur). `iptal` sütununda katlanmış değer `iptal` ya da `gelmedi` içeriyorsa satır atlanır ve `iptal` sayısı artar. Ad ya da doktor hücresi boşsa `bos_satir` artar. `tarih` sütunu var ama okunamıyorsa `hatali_tarih` artar ve satır atlanır. Okunamayan doğum tarihi `None` olur. CSV ayracı ilk satırdaki `;`, `,` ve sekme sayısına göre seçilir. Kodlama önce `utf-8-sig`, `UnicodeDecodeError` olursa `cp1254` denenir. **Eşlenmeyen sütunların değerleri hiçbir nesnede tutulmaz.**
 
-- [ ] **Step 1: Failing tests** in `tests/test_appointment_file.py`:
+- [x] **Step 1: Failing tests** in `tests/test_appointment_file.py`:
   - `test_baslik_birinci_satirda_csv_noktali_virgul`: `"Randevu Tarihi;Hasta Adı Soyadı;Doğum Tarihi;Hekim\n24.11.2026 09:30;Deneme Örnekoğlu;01.02.1980;Uzm. Dr. Demo Doktor"` → 1 satır, `ad_soyad_katli == _fold_name("Deneme Örnekoğlu")`, `doktor_katli == _fold_name("Demo Doktor")`, `tarih == date(2026,11,24)`, `dogum_tarihi == date(1980,2,1)`.
   - `test_baslik_besinci_satirda_xlsx`: ilk 4 satırda "XYZ Hastanesi", boş satır ve filtre metni var, başlık 5. satırda: `HASTA ADI` | `SOYADI`… → başlık bulunur.
   - `test_ad_soyad_ayri_sutunlar`: `Adı` + `Soyadı` sütunları → `ad_soyad_katli == _fold_name("Test Kişioğlu")`.
@@ -124,10 +124,10 @@
   - `test_buyuk_dosya_reddedilir`: 5 MB + 1 bayt → `dosya_buyuk`; 5001 veri satırı → `dosya_buyuk`.
   - `test_bilinmeyen_uzanti`: `randevu.pdf` → `dosya_gecersiz`.
   - `test_sablon_kendi_okuyucusundan_gecer`: `parse_appointment_file(template_csv(), "s.csv")` ve `template_xlsx()` → 3 satır.
-- [ ] **Step 2:** `uv run pytest tests/test_appointment_file.py -q` → FAIL.
-- [ ] **Step 3:** `appointment_file.py`'yi uygula.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5: Commit** `feat: esnek randevu dosyası okuyucusu ve şablon`
+- [x] **Step 2:** `uv run pytest tests/test_appointment_file.py -q` → FAIL.
+- [x] **Step 3:** `appointment_file.py`'yi uygula.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5: Commit** `feat: esnek randevu dosyası okuyucusu ve şablon`
 
 ### Task 4: Atama modülü: randevu kaydı, eşleştirme, atama, görünürlük
 
@@ -150,7 +150,7 @@
   - `can_view_patient(conn, user: dict, hasta_id: int) -> bool`: yalnız `rol == 'doktor'` ve `current_doctor == user["id"]` ise True.
   - `doctor_name(conn, doktor_id) -> str | None` (`kullanici.ad_soyad`).
 
-- [ ] **Step 1: Failing tests** in `tests/test_assignment.py`. Kurulum: `fresh_connection()`, `create_schema`, iki doktor (`randevu_adi`: `Uzm. Dr. Demo Bir`, `Demo İki`), bir hemşire, bir admin, sahte hastalar. Randevu satırları doğrudan `store_appointments(ParseResult(...))` ile yazılır.
+- [x] **Step 1: Failing tests** in `tests/test_assignment.py`. Kurulum: `fresh_connection()`, `create_schema`, iki doktor (`randevu_adi`: `Uzm. Dr. Demo Bir`, `Demo İki`), bir hemşire, bir admin, sahte hastalar. Randevu satırları doğrudan `store_appointments(ParseResult(...))` ile yazılır.
   - `test_tek_eslesmede_randevu_doktoru_atanir`: hasta `Deneme Örnekoğlu` + doğum `1980-02-01`, randevu bugün Demo Bir → `apply_appointment` → `current_doctor == demo_bir`, `atama_sekli='randevu'`, randevu satırının `hasta_id` alanı dolu.
   - `test_buyuk_harfli_randevu_adi_eslesir`: randevu `İSMAİL IŞIK`, hasta `ismail ışık` → eşleşir.
   - `test_dunku_randevu_eslesir_onceki_gun_eslesmez`: `today-1` eşleşir, `today-2` eşleşmez.
@@ -166,10 +166,10 @@
   - `test_ayni_gun_yeniden_yukleme_eslesenleri_korur`: eşleşmiş satır kalır, eşleşmemiş satır yenisiyle değişir.
   - `test_hemsireye_atama_reddedilir`: `assign(..., doktor_id=hemsire)` → `RecordError.code == "doktor_gecersiz"`.
   - `test_can_view_patient`: kendi hastası True, diğer doktorun hastası False, hemşire False, eski (devredilmiş) doktor False.
-- [ ] **Step 2:** `uv run pytest tests/test_assignment.py -q` → FAIL.
-- [ ] **Step 3:** `assignment.py`'yi uygula.
-- [ ] **Step 4:** Run → PASS.
-- [ ] **Step 5: Commit** `feat: randevuya göre hasta-doktor ataması`
+- [x] **Step 2:** `uv run pytest tests/test_assignment.py -q` → FAIL.
+- [x] **Step 3:** `assignment.py`'yi uygula.
+- [x] **Step 4:** Run → PASS.
+- [x] **Step 5: Commit** `feat: randevuya göre hasta-doktor ataması`
 
 ### Task 5: Admin uç noktaları: randevu yükleme, şablon, atanmamışlar, doktor değiştirme, randevu adı, oturum kapatma
 
@@ -189,7 +189,7 @@
   - `POST /api/m/kullanicilar/<id>/oturumu-kapat` (admin): `bump_session`, hemşireyse erişim satırları kapatılır, `log_action("oturum_kapatildi")`.
   - `_public(user)` yanıtına `randevu_adi` eklenir.
 
-- [ ] **Step 1: Failing tests** in `tests/test_mobile_assignment_endpoints.py` (ctx: `test_mobile_endpoints.py`'deki gibi; ayrıca ikinci bir doktor `doktor2` ve `PUT /randevu-adi` ile randevu adları):
+- [x] **Step 1: Failing tests** in `tests/test_mobile_assignment_endpoints.py` (ctx: `test_mobile_endpoints.py`'deki gibi; ayrıca ikinci bir doktor `doktor2` ve `PUT /randevu-adi` ile randevu adları):
   - `test_admin_randevu_yukler_ve_sayilari_alir`: `template_csv()` yüklenir; sahte doktorun `randevu_adi` değeri `Demo Doktor` → 200, `eklenen == 3`.
   - `test_randevu_yukleme_admin_disina_403`: doktor ve hemşire → 403.
   - `test_baslik_bulunamazsa_400_ve_adaylar`.
@@ -199,10 +199,10 @@
   - `test_admin_atanmamis_hastayi_atar`: listede görünür → `PUT` → listeden düşer.
   - `test_randevu_adi_yalniz_doktora_ve_tekil`: hemşireye 400; aynı ad iki doktora 409.
   - `test_admin_oturumu_kapatir`: hemşire token'ı sonrasında 401.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Uygula.
-- [ ] **Step 4:** `uv run pytest -q` → PASS (xfail hariç).
-- [ ] **Step 5: Commit** `feat(mobil): randevu yükleme, atanmamış hastalar ve doktor devri uç noktaları`
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Uygula.
+- [x] **Step 4:** `uv run pytest -q` → PASS (xfail hariç).
+- [x] **Step 5: Commit** `feat(mobil): randevu yükleme, atanmamış hastalar ve doktor devri uç noktaları`
 
 ### Task 6: Doktor görünürlüğü (mobil API ve demo sayfası)
 
@@ -222,7 +222,7 @@
   - `trsm/mobile_api/assignment.py`: `visible_person_filter(conn, user_id: int | None, env) -> set[int] | None`. `env["TRSM_KISI_ANALIZI_TUMU"] == "1"` ya da `user_id is None` (yalnız yerel geliştirme) ise `None` (süzme yok), değilse `own_patient_ids`.
   - `demo_server`: `/api/tedavi-gecis-hastalar` listeyi bu kümeyle süzer. `/api/hasta-tedavi-gecis` ve `/api/hasta-ilac-trendi` istenen kişi kümede değilse bugünkü 404 iletisini döner. Önbellekteki aday listesi değişmez, süzme yanıt anında yapılır.
 
-- [ ] **Step 1: Failing tests** in `tests/test_mobile_visibility.py`:
+- [x] **Step 1: Failing tests** in `tests/test_mobile_visibility.py`:
   - `test_doktor_listede_yalniz_kendi_hastalarini_gorur`: Ayşe doktor1'de, İsmail doktor2'de → her biri yalnız kendi hastasını görür.
   - `test_baska_doktorun_hastasi_her_uc_noktada_404`: `@pytest.mark.parametrize` → `/hastalar/{id}`, `/hastalar/{id}/notlar`, `/hastalar/{id}/belgeler`, `/belgeler/{belge_id}` (İsmail'e sahte `belge` satırı eklenir).
   - `test_sahiplenilmemis_arsiv_hastasi_404`: `hasta_doktor` satırı olmayan hasta → doktor için 404.
@@ -230,10 +230,10 @@
   - `test_visible_person_filter`: env bayrağıyla `None`; `user_id=None` ile `None`; doktorla `{kendi hastaları}`.
   - `tests/test_mobile_network_guard.py` içine `test_demo_girisi_kullanici_idsini_g_ye_yazar` ve `test_hemsire_demo_girisi_401` (`authenticate` hemşire için `None` döner) eklenir.
   - Task 5'teki xfail işareti kaldırılır.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Uygula. Mevcut testleri `assign_for_tests` ile güncelle.
-- [ ] **Step 4:** `uv run pytest -q` → PASS.
-- [ ] **Step 5: Commit** `feat: doktor yalnız kendi hastalarını görür; demo sayfası yalnız doktora açık`
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Uygula. Mevcut testleri `assign_for_tests` ile güncelle.
+- [x] **Step 4:** `uv run pytest -q` → PASS.
+- [x] **Step 5: Commit** `feat: doktor yalnız kendi hastalarını görür; demo sayfası yalnız doktora açık`
 
 ### Task 7: Hemşire yetki penceresi
 
@@ -258,7 +258,7 @@
   - `POST /api/m/hastalar/bul` (yalnız hemşire), gövde `{"ad_soyad", "dogum_tarihi": "YYYY-AA-GG"}`: Önce `SearchLimiter` (aşılırsa 429 `arama_siniri`). Bulunamazsa ya da biçim hatalıysa 200 `{"bulundu": false}` döner (biçim hatası da aynı yanıtı alır). Bulunursa `grant("tam_eslesme")`, `apply_appointment` ve 200 `{"bulundu": true, "hasta": {"id", "ad": <gizli>, "cinsiyet", "yas", "doktor"}}`. Her durumda `log_action("hasta_bul", ayrinti={"bulundu": bool})` yazılır. Aranan ad **yazılmaz**.
   - `GET /hastalar` (hemşire): `accessible_patient_ids` ile süzülür, adlar gizlenir.
 
-- [ ] **Step 1: Failing tests** in `tests/test_nurse_access.py`:
+- [x] **Step 1: Failing tests** in `tests/test_nurse_access.py`:
   - `test_hemsire_hasta_acinca_erisim_ve_randevu_doktoru`: randevu yüklü → `POST /hastalar` 201, `doktor == "Demo Doktor"`, `ad == "De*** Ör***"`, `GET /hastalar` içinde 1 hasta.
   - `test_randevusuz_hasta_atanmamis_doktor_null`.
   - `test_tam_eslesme_erisim_acar`: arşiv hastası (`dosya_adi` `Deneme Örnekoğlu`, `dogum_tarihi` `01.02.1980`) → `bulundu: true`.
@@ -270,10 +270,10 @@
   - `test_mask_display_name`: yukarıdaki iki örnek ve `"İsmail Işık" → "İs*** Iş***"`.
   - `test_doktor_bul_kullanamaz_403`.
   - `test_doktor_hasta_acarsa_kendisine_atanir_ve_adi_acik`.
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Uygula. `tests/test_mobile_patients.py`'deki `create_patient` çağrılarına `actor` eklenir.
-- [ ] **Step 4:** `uv run pytest -q` → PASS.
-- [ ] **Step 5: Commit** `feat: hemşire yetki penceresi (8 saat, tam eşleşmeyle bulma)`
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Uygula. `tests/test_mobile_patients.py`'deki `create_patient` çağrılarına `actor` eklenir.
+- [x] **Step 4:** `uv run pytest -q` → PASS.
+- [x] **Step 5: Commit** `feat: hemşire yetki penceresi (8 saat, tam eşleşmeyle bulma)`
 
 ### Task 8: Gelen kutusu: gönderme, onay, red
 
