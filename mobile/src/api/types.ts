@@ -1,7 +1,7 @@
 import type { Rol } from '@/lib/roleTabs';
 import type { Highlight } from '@/lib/ocrSegments';
 
-export type Kullanici = { id: number; kullanici_adi: string; ad_soyad: string; rol: Rol; google_bagli: boolean; randevu_adi?: string | null };
+export type Kullanici = { id: number; kullanici_adi: string; ad_soyad: string; rol: Rol; google_bagli: boolean; google_eposta?: string | null; durum?: 'aktif' | 'bekliyor' | 'reddedildi'; rol_talebi?: string | null; olusturma_zamani?: string; randevu_adi?: string | null };
 export type GirisYaniti = { token: string; kullanici: Kullanici };
 
 export type Ozet = {
