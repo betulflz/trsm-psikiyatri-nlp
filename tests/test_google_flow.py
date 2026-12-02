@@ -244,3 +244,13 @@ def test_fail_consumes_state_and_returns_return_url():
     assert flow.fail(conn, s["state"], "iptal", now=T0) == {"geri_donus": BACK, "sonuc": "iptal"}
     assert flow.fail(conn, s["state"], "iptal", now=T0) is None
     assert flow.fail(conn, "yok", "hata", now=T0) is None
+
+
+def test_register_with_already_active_account_reports_zaten_kayitli_and_issues_no_code():
+    conn = _conn()
+    admin_id = _admin(conn)
+    _register(conn)
+    decide(conn, find_by_google_sub(conn, "sub-1")["id"], admin_id, True, rol="doktor")
+    conn.commit()
+    out = _register(conn)
+    assert out["sonuc"] == "zaten_kayitli" and out["kod"] is None

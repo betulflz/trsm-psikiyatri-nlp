@@ -116,3 +116,17 @@ it.each([
   expect(error).toBeInstanceOf(ApiError);
   expect(error.hastaId).toBe(expected);
 });
+
+it('Google kod bozdurma 401 verirse oturumu kapatmaz (bağlama sırasında açık oturum atılmasın)', async () => {
+  const fetchImpl: AnyMock = jest.fn(() => jsonResponse(401, { hata: 'Giriş kodu geçersiz ya da süresi doldu.', kod: 'kod_gecersiz' }));
+  const { client, onUnauthorized } = makeClient(fetchImpl);
+  await expect(client.post('/api/m/google/degistir', { kod: 'x', istemci_gizli: 'y' })).rejects.toBeInstanceOf(ApiError);
+  expect(onUnauthorized).not.toHaveBeenCalled();
+});
+
+it('diğer uç noktalarda 401 oturumu kapatmaya devam eder', async () => {
+  const fetchImpl: AnyMock = jest.fn(() => jsonResponse(401, { hata: 'Oturum geçersiz.', kod: 'oturum_gecersiz' }));
+  const { client, onUnauthorized } = makeClient(fetchImpl);
+  await expect(client.get('/api/m/ozet')).rejects.toBeInstanceOf(ApiError);
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+});

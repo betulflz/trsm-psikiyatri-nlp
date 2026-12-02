@@ -284,3 +284,52 @@ def test_degistir_rejects_bad_body(ctx):
     assert client.post("/api/m/google/degistir", json={}).status_code == 400
     assert client.post("/api/m/google/degistir", json={"kod": "x"}).status_code == 400
     assert client.post("/api/m/google/degistir", data="bozuk").status_code == 400
+
+
+def _bad_redeem(client, address):
+    return client.post("/api/m/google/degistir", json={"kod": "yanlis", "istemci_gizli": "x"}, headers={"X-Forwarded-For": address})
+
+
+def test_redeem_rate_limit_is_per_address_not_global(ctx):
+    client, _, _ = ctx
+    for _ in range(5):
+        assert _bad_redeem(client, "1.1.1.1").status_code == 401
+    assert _bad_redeem(client, "1.1.1.1").status_code == 429
+    assert _bad_redeem(client, "2.2.2.2").status_code == 401      # başka adres etkilenmez
+    for i in range(30):                                            # çok adresten gelen deneme herkesi kilitlemez
+        _bad_redeem(client, f"10.0.0.{i}")
+    assert _bad_redeem(client, "3.3.3.3").status_code == 401
+
+
+def test_google_failures_do_not_lock_a_user_named_google(ctx):
+    client, _, path = ctx
+    with closing(get_connection(path)) as conn:
+        ensure_user(conn, "google", "Google Adlı Kişi", "doktor", "google-sifre")
+    for i in range(25):
+        _bad_redeem(client, f"10.1.0.{i}")
+    assert client.post("/api/m/giris", json={"kullanici_adi": "google", "sifre": "google-sifre"}).status_code == 200
+
+
+def test_start_is_rate_limited_per_address(ctx):
+    client, _, _ = ctx
+    body = {"amac": "giris", "geri_donus": BACK}
+    codes = [client.post("/api/m/google/baslat", json=body, headers={"X-Forwarded-For": "5.5.5.5"}).status_code for _ in range(25)]
+    assert codes[:20] == [200] * 20 and 429 in codes[20:]
+    assert client.post("/api/m/google/baslat", json=body, headers={"X-Forwarded-For": "6.6.6.6"}).status_code == 200
+
+
+def test_register_with_already_active_account_gets_zaten_kayitli_without_code(ctx):
+    client, _, path = ctx
+    _register(client)
+    _approve(path)
+    query = _query(_register(client))
+    assert query == {"sonuc": "zaten_kayitli"}
+
+
+def test_callback_survives_state_consumed_between_lookup_and_failure(ctx, monkeypatch):
+    client, google, _ = ctx
+    from trsm.mobile_api import google_flow
+    google.error = "degisim_basarisiz"
+    monkeypatch.setattr(google_flow, "fail", lambda *a, **k: None)
+    r = _callback(client, _state(_begin(client, amac="giris")))
+    assert r.status_code == 400

@@ -10,6 +10,11 @@ const MESAJLAR: Record<GoogleSonuc, SonucMesaji> = {
     metin: 'Yönetici hesabınızı onayladıktan sonra Google ile giriş yapabilirsiniz.',
     ton: 'basari',
   },
+  zaten_kayitli: {
+    baslik: 'Zaten kayıtlısınız',
+    metin: 'Bu Google hesabı zaten kayıtlı. Giriş ekranından Google ile giriş yapın.',
+    ton: 'bilgi',
+  },
   bekliyor: {
     baslik: 'Onay bekleniyor',
     metin: 'Hesabınız yönetici onayını bekliyor. Onaylanınca Google ile giriş yapabilirsiniz.',

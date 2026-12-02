@@ -98,7 +98,17 @@ function BekleyenSatiri({ user }: { user: Kullanici }) {
         </Text>
       )}
       <Button title="Onayla" onPress={() => void run(() => karar.onayla(user.id, rol))} loading={calisiyor} />
-      <Button title="Reddet" variant="ghost" onPress={() => void run(() => karar.reddet(user.id))} disabled={calisiyor} />
+      <Button
+        title="Reddet"
+        variant="ghost"
+        onPress={() =>
+          Alert.alert('Başvuruyu reddet', `${user.ad_soyad} için başvuru reddedilecek. Bu işlem geri alınamaz.`, [
+            { text: 'Vazgeç', style: 'cancel' },
+            { text: 'Reddet', style: 'destructive', onPress: () => void run(() => karar.reddet(user.id)) },
+          ])
+        }
+        disabled={calisiyor}
+      />
     </Card>
   );
 }

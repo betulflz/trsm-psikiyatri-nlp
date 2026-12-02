@@ -17,6 +17,8 @@ type Options = {
 };
 
 const LOGIN_PATH = '/api/m/giris';
+/** Bu uç noktaların 401'i oturumun bittiği anlamına gelmez (yanlış/süresi dolmuş giriş kodu); oturum kapatılmaz. */
+const NO_LOGOUT_PATHS = [LOGIN_PATH, '/api/m/google/degistir'];
 
 export function createApiClient({
   getBaseUrl,
@@ -57,7 +59,7 @@ export function createApiClient({
     const data = (payload ?? {}) as { hata?: string; kod?: string; hasta_id?: unknown };
     const hastaId = typeof data.hasta_id === 'number' && Number.isSafeInteger(data.hasta_id) && data.hasta_id > 0 ? data.hasta_id : undefined;
     const error = new ApiError(kindForStatus(response.status), response.status, data.hata ?? '', data.kod, hastaId, payload as Record<string, unknown>);
-    if (error.kind === 'yetkisiz' && path !== LOGIN_PATH) onUnauthorized();
+    if (error.kind === 'yetkisiz' && !NO_LOGOUT_PATHS.includes(path)) onUnauthorized();
     throw error;
   }
 
@@ -70,7 +72,7 @@ export function createApiClient({
     if (response.ok) return response.text();
     let payload: any = {}; try { payload = await response.json(); } catch { /* boş hata gövdesi */ }
     const error = new ApiError(kindForStatus(response.status), response.status, payload.hata ?? '', payload.kod, undefined, payload);
-    if (error.kind === 'yetkisiz' && path !== LOGIN_PATH) onUnauthorized();
+    if (error.kind === 'yetkisiz' && !NO_LOGOUT_PATHS.includes(path)) onUnauthorized();
     throw error;
   }
 

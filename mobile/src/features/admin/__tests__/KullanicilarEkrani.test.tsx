@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { KullanicilarEkrani } from '../KullanicilarEkrani';
 
@@ -51,11 +52,27 @@ it('yönetici rolü değiştirerek onaylayabilir', async () => {
   await waitFor(() => expect(mockOnayla).toHaveBeenCalledWith(7, 'hemsire'));
 });
 
-it('Reddet hesabı reddeder', async () => {
+it('Reddet önce onay sorar; iptal edilirse hesap reddedilmez', () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const screen = render(<KullanicilarEkrani />);
   fireEvent.press(screen.getByText('Reddet'));
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(mockReddet).not.toHaveBeenCalled();
+  const buttons = alert.mock.calls[0][2] as { text: string; style?: string }[];
+  expect(buttons.map((b) => b.text)).toEqual(['Vazgeç', 'Reddet']);
+  expect(buttons[0].style).toBe('cancel');
+  alert.mockRestore();
+});
+
+it('onay verilince hesabı reddeder', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const screen = render(<KullanicilarEkrani />);
+  fireEvent.press(screen.getByText('Reddet'));
+  const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+  buttons.find((b) => b.text === 'Reddet')!.onPress!();
   await waitFor(() => expect(mockReddet).toHaveBeenCalledWith(7));
   expect(mockOnayla).not.toHaveBeenCalled();
+  alert.mockRestore();
 });
 
 it('bekleyen yoksa onay bölümü görünmez', () => {

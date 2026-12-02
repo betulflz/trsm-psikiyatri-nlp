@@ -42,6 +42,9 @@ MAX_NOTE_LIMIT = 50
 MAX_INT_ARG = 2**63 - 1  # PostgreSQL BIGINT sınırı; üstü 400 olarak reddedilir
 
 
+_STALE_CALLBACK = "Bağlantı geçersiz ya da süresi doldu. Uygulamaya dönüp yeniden deneyin."
+
+
 def _error(status, code, message):
     return jsonify({"hata": message, "kod": code}), status
 
@@ -89,6 +92,9 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     ocr_jobs = ocr_queue or OcrQueue()
     limiter = login_limiter or LoginLimiter()
     finder_limit = search_limiter or SearchLimiter()
+    # Google uç noktaları yalnız adrese göre sınırlanır; ortak anahtar herkesi kilitler ya da /giris ile çakışırdı.
+    google_redeem_limit = LoginLimiter()
+    google_start_limit = LoginLimiter(max_failures=20, max_per_user=40)
 
     def connect():
         return closing(get_connection(database_url))
@@ -170,6 +176,10 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     def google_start():
         if google_client is None:
             return google_disabled()
+        source = client_source()
+        if google_start_limit.locked(source, source):
+            return _error(429, "cok_fazla_deneme", "Çok fazla deneme. Biraz sonra tekrar deneyin.")
+        google_start_limit.failed(source, source)  # her başlatma bir deneme sayılır
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return _error(400, "eksik_bilgi", "İstek gövdesi geçersiz.")
@@ -203,20 +213,20 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         with connect() as conn:
             pending = google_flow.lookup(conn, state)
             if pending is None:
-                return "Bağlantı geçersiz ya da süresi doldu. Uygulamaya dönüp yeniden deneyin.", 400
+                return _STALE_CALLBACK, 400
             if request.args.get("error") or not code:
                 failed = google_flow.fail(conn, state, "iptal" if request.args.get("error") == "access_denied" else "hata")
-                return _return_to(failed["geri_donus"], failed["sonuc"])
+                return _return_to(failed["geri_donus"], failed["sonuc"]) if failed else (_STALE_CALLBACK, 400)
             try:
                 identity = google_client.exchange(code, pending["verifier"])
             except GoogleError as exc:
                 sonuc = "alan_izinsiz" if exc.kod in ("alan_izinsiz", "eposta_dogrulanmamis") else "hata"
                 failed = google_flow.fail(conn, state, sonuc)
-                return _return_to(failed["geri_donus"], failed["sonuc"])
+                return _return_to(failed["geri_donus"], failed["sonuc"]) if failed else (_STALE_CALLBACK, 400)
             try:
                 done = google_flow.complete(conn, state, identity)
             except ValueError:
-                return "Bağlantı geçersiz ya da süresi doldu. Uygulamaya dönüp yeniden deneyin.", 400
+                return _STALE_CALLBACK, 400
         return _return_to(done["geri_donus"], done["sonuc"], done["kod"])
 
     @bp.post("/google/degistir")
@@ -229,15 +239,15 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         if not all(isinstance(v, str) and 0 < len(v) <= 200 for v in (kod, secret)):
             return _error(400, "eksik_bilgi", "Kod ve istemci gizlisi gerekli.")
         source = client_source()
-        if limiter.locked("google", source):
+        if google_redeem_limit.locked(source, source):
             return _error(429, "giris_kilitli", "Çok fazla hatalı deneme. 10 dakika sonra tekrar deneyin.")
         session = session_user()
         with connect() as conn:
             redeemed = google_flow.redeem(conn, kod, secret, session_user_id=session["id"] if session else None)
         if redeemed is None:
-            limiter.failed("google", source)
+            google_redeem_limit.failed(source, source)
             return _error(401, "kod_gecersiz", "Giriş kodu geçersiz ya da süresi doldu.")
-        limiter.succeeded("google", source)
+        google_redeem_limit.succeeded(source, source)
         user = redeemed["kullanici"]
         if redeemed["amac"] == "bagla":
             return jsonify({"baglandi": True, "kullanici": _public(user)})

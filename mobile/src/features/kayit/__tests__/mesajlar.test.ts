@@ -1,7 +1,7 @@
 import { sonucMesaji } from '../mesajlar';
 import type { GoogleSonuc } from '@/auth/google';
 
-const HEPSI: GoogleSonuc[] = ['tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kayit_alindi', 'baglanacak', 'baglandi', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata'];
+const HEPSI: GoogleSonuc[] = ['tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kayit_alindi', 'zaten_kayitli', 'baglanacak', 'baglandi', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata'];
 
 it('her sonuç için dolu ve birbirinden farklı bir başlık verir', () => {
   const basliklar = HEPSI.map((sonuc) => sonucMesaji(sonuc).baslik);
@@ -21,4 +21,9 @@ it('yalnız Gmail kuralını açıkça söyler', () => {
 
 it('kayıtlı olmayan hesap için kayıt olmayı önerir', () => {
   expect(sonucMesaji('kayitli_degil').metin).toMatch(/kayıt ol/i);
+});
+
+it('zaten kayıtlı hesap için giriş yapmayı söyler', () => {
+  expect(sonucMesaji('zaten_kayitli').metin).toMatch(/giriş/i);
+  expect(sonucMesaji('zaten_kayitli').ton).toBe('bilgi');
 });

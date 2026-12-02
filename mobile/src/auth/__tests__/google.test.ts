@@ -5,7 +5,7 @@ jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(), maybeCom
 jest.mock('expo-linking', () => ({ createURL: jest.fn((path: string) => `psikord://${path}`) }));
 
 describe('parseGoogleReturn', () => {
-  it.each(['tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kayit_alindi', 'baglanacak', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata'])(
+  it.each(['tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kayit_alindi', 'zaten_kayitli', 'baglanacak', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata'])(
     '%s sonucunu okur',
     (sonuc) => {
       const kod = sonuc === 'tamam' || sonuc === 'baglanacak' ? '&kod=k1' : '';
