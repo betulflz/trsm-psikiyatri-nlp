@@ -99,8 +99,8 @@ def find_appointment(conn, hasta_id, today):
 
 
 def assign(conn, hasta_id, doktor_id, sekil, actor_id, randevu_id=None):
-    role = conn.execute("SELECT rol FROM kullanici WHERE id = %s", (doktor_id,)).fetchone()
-    if role is None or role[0] != "doktor":
+    role = conn.execute("SELECT rol, durum FROM kullanici WHERE id = %s", (doktor_id,)).fetchone()
+    if role is None or role[0] != "doktor" or role[1] != "aktif":
         raise RecordError("doktor_gecersiz", "Seçilen kullanıcı bir doktor değil.")
     previous = current_doctor(conn, hasta_id)
     if previous == doktor_id:
@@ -161,7 +161,7 @@ def store_appointments(conn, parsed, uploader_id, today):
     conn.execute("DELETE FROM randevu WHERE tarih < %s", ((today - timedelta(days=APPOINTMENT_KEEP_DAYS)).isoformat(),))
     doctors = {
         fold_doctor_name(adi): doktor_id
-        for doktor_id, adi in conn.execute("SELECT id, randevu_adi FROM kullanici WHERE rol = 'doktor' AND randevu_adi IS NOT NULL")
+        for doktor_id, adi in conn.execute("SELECT id, randevu_adi FROM kullanici WHERE rol = 'doktor' AND durum = 'aktif' AND randevu_adi IS NOT NULL")
     }
     prepared, unknown = [], 0
     for row in parsed.rows:

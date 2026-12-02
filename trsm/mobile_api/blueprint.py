@@ -33,7 +33,7 @@ from trsm.mobile_api.report_record import MAX_ISTEK_BAYT, save_report, validate_
 from trsm.mobile_api import google_flow, inbox
 from trsm.mobile_api.google_oauth import GoogleError
 from trsm.ocr_rows import suggest_form_code
-from trsm.mobile_api.users import authenticate, bump_session, get_user, list_users
+from trsm.mobile_api.users import authenticate, bump_session, decide, get_user, list_pending, list_users
 
 CLINICAL_ROLES = ("doktor", "hemsire")
 MAX_RANDEVU_ADI = 120
@@ -534,7 +534,7 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     @requires("doktor", "admin")
     def doctors():
         with connect() as conn:
-            rows = conn.execute("SELECT id, ad_soyad FROM kullanici WHERE rol = 'doktor' ORDER BY ad_soyad, id").fetchall()
+            rows = conn.execute("SELECT id, ad_soyad FROM kullanici WHERE rol = 'doktor' AND durum = 'aktif' ORDER BY ad_soyad, id").fetchall()
         return jsonify({"doktorlar": [{"id": r[0], "ad_soyad": r[1]} for r in rows]})
 
     @bp.put("/hastalar/<int:patient_id>/doktor")
@@ -611,6 +611,42 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     @requires("admin")
     def users():
         with connect() as conn:
-            return jsonify({"kullanicilar": [_public(u) for u in list_users(conn)]})
+            all_users = list_users(conn)
+            pending = len(list_pending(conn))
+        return jsonify({"kullanicilar": [_admin_view(u) for u in all_users], "bekleyen_sayisi": pending})
+
+    def _admin_view(user):
+        return {**_public(user), "rol_talebi": user["rol_talebi"], "olusturma_zamani": user["olusturma_zamani"]}
+
+    def _decide_user(user_id, approve, rol=None):
+        admin = g.mobil_kullanici
+        with connect() as conn:
+            if user_id > MAX_INT_ARG or get_user(conn, user_id) is None:
+                return _error(404, "kullanici_yok", "Kullanıcı bulunamadı.")
+            try:
+                updated = decide(conn, user_id, admin["id"], approve, rol=rol)
+            except ValueError:
+                conn.rollback()
+                return _error(400, "rol_gecersiz", "Geçerli bir rol seçin.")
+            if updated is None:
+                return _error(409, "durum_uygun_degil", "Bu hesap onay beklemiyor.")
+            log_action(conn, admin["id"], "kullanici_onayladi" if approve else "kullanici_reddetti",
+                       ayrinti={"kullanici_id": user_id, "rol": updated["rol"] if approve else None})
+            conn.commit()
+        return jsonify(_admin_view(updated))
+
+    @bp.post("/kullanicilar/<int:user_id>/onayla")
+    @requires("admin")
+    def approve_user(user_id):
+        body = request.get_json(silent=True)
+        rol = body.get("rol") if isinstance(body, dict) else None
+        if rol is not None and rol not in ("doktor", "hemsire", "admin"):
+            return _error(400, "rol_gecersiz", "Geçerli bir rol seçin.")
+        return _decide_user(user_id, True, rol)
+
+    @bp.post("/kullanicilar/<int:user_id>/reddet")
+    @requires("admin")
+    def reject_user(user_id):
+        return _decide_user(user_id, False)
 
     return bp

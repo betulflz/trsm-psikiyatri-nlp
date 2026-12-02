@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from werkzeug.security import check_password_hash, generate_password_hash
 
 ROLLER = ("admin", "doktor", "hemsire")
-_KEYS = ("id", "kullanici_adi", "ad_soyad", "rol", "sifre_hash", "google_sub", "google_eposta", "oturum_surumu", "randevu_adi", "durum", "rol_talebi")
+_KEYS = ("id", "kullanici_adi", "ad_soyad", "rol", "sifre_hash", "google_sub", "google_eposta", "oturum_surumu", "randevu_adi", "durum", "rol_talebi", "olusturma_zamani")
 _SELECT = "SELECT " + ", ".join(_KEYS) + " FROM kullanici"
 
 

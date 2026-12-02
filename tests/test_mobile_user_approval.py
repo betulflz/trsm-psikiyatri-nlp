@@ -95,3 +95,130 @@ def test_existing_users_stay_active():
     conn = _conn()
     ensure_user(conn, "doktor", "Demo Doktor", "doktor", "sifre")
     assert authenticate(conn, "doktor", "sifre")["durum"] == "aktif"
+
+
+# --- Yönetici uç noktaları ve bekleyen hesabın kapsamı ---------------------------------------------
+from contextlib import closing
+from datetime import date
+
+from flask import Flask
+
+from tests.mobile_fixtures import build_fixture_db
+from tests.pg import fresh_database_url
+from trsm.db import get_connection
+from trsm.mobile_api import create_mobile_blueprint
+from trsm.mobile_api.assignment import assign
+from trsm.mobile_api.auth import issue_token, make_serializer
+from trsm.mobile_api.errors import RecordError
+
+SECRET = "test-anahtari"
+
+
+@pytest.fixture
+def api():
+    path = fresh_database_url()
+    build_fixture_db(path)
+    app = Flask(__name__)
+    app.register_blueprint(create_mobile_blueprint(path, SECRET, today=lambda: date(2026, 10, 12)))
+    with closing(get_connection(path)) as conn:
+        for role in ("doktor", "admin"):
+            ensure_user(conn, role, f"Demo {role}", role, f"{role}-sifre")
+        pending = create_google_user(conn, "yeni@gmail.com", "sub-y", "Yeni Doktor", "doktor")
+    return app.test_client(), path, pending
+
+
+def _login(client, role):
+    r = client.post("/api/m/giris", json={"kullanici_adi": role, "sifre": f"{role}-sifre"})
+    return {"Authorization": f"Bearer {r.get_json()['token']}"}
+
+
+def _token_for(path, user_id):
+    with closing(get_connection(path)) as conn:
+        version = conn.execute("SELECT oturum_surumu FROM kullanici WHERE id = %s", (user_id,)).fetchone()[0]
+    return {"Authorization": f"Bearer {issue_token(make_serializer(SECRET), user_id, version)}"}
+
+
+def test_only_admin_can_decide(api):
+    client, _, pending = api
+    for path in ("onayla", "reddet"):
+        r = client.post(f"/api/m/kullanicilar/{pending['id']}/{path}", json={"rol": "doktor"}, headers=_login(client, "doktor"))
+        assert r.status_code == 403
+    assert client.post(f"/api/m/kullanicilar/{pending['id']}/onayla", json={"rol": "doktor"}).status_code == 401
+
+
+def test_approve_makes_account_usable_with_chosen_role(api):
+    client, path, pending = api
+    assert client.get("/api/m/ben", headers=_token_for(path, pending["id"])).status_code == 401  # henüz bekliyor
+    r = client.post(f"/api/m/kullanicilar/{pending['id']}/onayla", json={"rol": "hemsire"}, headers=_login(client, "admin"))
+    assert r.status_code == 200 and r.get_json()["durum"] == "aktif" and r.get_json()["rol"] == "hemsire"
+    me = client.get("/api/m/ben", headers=_token_for(path, pending["id"]))
+    assert me.status_code == 200 and me.get_json()["rol"] == "hemsire"
+
+
+def test_approve_without_body_uses_requested_role(api):
+    client, _, pending = api
+    r = client.post(f"/api/m/kullanicilar/{pending['id']}/onayla", json={}, headers=_login(client, "admin"))
+    assert r.status_code == 200 and r.get_json()["rol"] == "doktor"
+
+
+def test_reject_blocks_login(api):
+    client, path, pending = api
+    r = client.post(f"/api/m/kullanicilar/{pending['id']}/reddet", headers=_login(client, "admin"))
+    assert r.status_code == 200 and r.get_json()["durum"] == "reddedildi"
+    assert client.get("/api/m/ben", headers=_token_for(path, pending["id"])).status_code == 401
+
+
+def test_decide_non_pending_returns_409_and_bad_input_errors(api):
+    client, _, pending = api
+    admin = _login(client, "admin")
+    assert client.post(f"/api/m/kullanicilar/{pending['id']}/onayla", json={"rol": "yonetmen"}, headers=admin).status_code == 400
+    assert client.post(f"/api/m/kullanicilar/{pending['id']}/reddet", headers=admin).status_code == 200
+    assert client.post(f"/api/m/kullanicilar/{pending['id']}/onayla", json={"rol": "doktor"}, headers=admin).status_code == 409
+    assert client.post(f"/api/m/kullanicilar/{pending['id']}/reddet", headers=admin).status_code == 409
+    assert client.post("/api/m/kullanicilar/9999/onayla", json={"rol": "doktor"}, headers=admin).status_code == 404
+
+
+def test_user_list_has_pending_count_and_status_fields(api):
+    client, _, pending = api
+    body = client.get("/api/m/kullanicilar", headers=_login(client, "admin")).get_json()
+    assert body["bekleyen_sayisi"] == 1
+    row = next(u for u in body["kullanicilar"] if u["id"] == pending["id"])
+    assert row["durum"] == "bekliyor" and row["rol_talebi"] == "doktor" and row["google_eposta"] == "yeni@gmail.com"
+    client.post(f"/api/m/kullanicilar/{pending['id']}/reddet", headers=_login(client, "admin"))
+    assert client.get("/api/m/kullanicilar", headers=_login(client, "admin")).get_json()["bekleyen_sayisi"] == 0
+
+
+def test_decisions_are_audited(api):
+    client, path, pending = api
+    client.post(f"/api/m/kullanicilar/{pending['id']}/onayla", json={"rol": "doktor"}, headers=_login(client, "admin"))
+    with closing(get_connection(path)) as conn:
+        rows = conn.execute("SELECT islem, ayrinti FROM islem_kaydi WHERE islem = 'kullanici_onayladi'").fetchall()
+    assert len(rows) == 1 and rows[0][1] == {"kullanici_id": pending["id"], "rol": "doktor"}
+
+
+def test_pending_doctor_absent_from_doctor_list_and_cannot_be_assigned(api):
+    client, path, pending = api
+    doctors = client.get("/api/m/doktorlar", headers=_login(client, "admin")).get_json()["doktorlar"]
+    assert pending["id"] not in [d["id"] for d in doctors]
+    with closing(get_connection(path)) as conn:
+        hasta = conn.execute("SELECT id FROM hasta LIMIT 1").fetchone()[0]
+        admin_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi = 'admin'").fetchone()[0]
+        with pytest.raises(RecordError):
+            assign(conn, hasta, pending["id"], "admin_atadi", admin_id)
+        decide(conn, pending["id"], admin_id, True, rol="doktor")
+    doctors = client.get("/api/m/doktorlar", headers=_login(client, "admin")).get_json()["doktorlar"]
+    assert pending["id"] in [d["id"] for d in doctors]
+
+
+def test_pending_doctor_is_not_matched_by_appointment_name(api):
+    from trsm.mobile_api.appointment_file import AppointmentRow, ParseResult, fold_doctor_name
+    from trsm.mobile_api.assignment import store_appointments
+    from trsm.mobile_api.patients import _fold_name
+    _, path, pending = api
+    with closing(get_connection(path)) as conn:
+        admin_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi = 'admin'").fetchone()[0]
+        conn.execute("UPDATE kullanici SET randevu_adi = 'Yeni Doktor' WHERE id = %s", (pending["id"],))
+        conn.commit()
+        parsed = ParseResult(rows=[AppointmentRow(_fold_name("Deneme Hasta"), None, fold_doctor_name("Yeni Doktor"), date(2026, 10, 12))])
+        summary = store_appointments(conn, parsed, admin_id, date(2026, 10, 12))
+    assert summary["taninmayan_doktor"] == 1 and summary["eklenen"] == 0
