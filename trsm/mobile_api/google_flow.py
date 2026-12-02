@@ -4,28 +4,53 @@ Her ``state`` 10 dakika geçerli ve tek kullanımlıktır; uygulamaya dönen ``k
 kullanımlıktır (veritabanında yalnız SHA-256 özeti tutulur). Hesap durumu kararları burada verilir.
 """
 import hashlib
-import re
+import ipaddress
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from trsm.mobile_api.audit import log_action
 from trsm.mobile_api.google_oauth import make_pkce
 from trsm.mobile_api.users import create_google_user, find_by_google_sub, get_user, link_google
 
-RETURN_SCHEMES = ("psikord", "exp", "exps")
 AMACLAR = ("giris", "kayit", "bagla")
 ROL_TALEPLERI = ("doktor", "hemsire")
 STATE_SURESI = timedelta(minutes=10)
 KOD_SURESI = timedelta(seconds=60)
 MAX_URL = 300
-_URL = re.compile(r"^([a-z][a-z0-9+.-]*)://\S+$")
+EXPO_YOLU = "/--/google"
+EXPO_ALAN_SONEKI = ".exp.direct"
+
+
+def _expo_host_ok(host):
+    """Expo Go dönüşü yalnız yerel ağdaki geliştirme sunucusuna ya da Expo tünel alan adına gidebilir."""
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(EXPO_ALAN_SONEKI):  # exp.direct Expo'nun tünel alanıdır
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
 def valid_return_url(url):
-    if not isinstance(url, str) or not url or len(url) > MAX_URL:
+    """Uygulamaya dönüş adresi: psikord://google ya da Expo Go geliştirme adresi; başka hiçbir şey."""
+    if not isinstance(url, str) or not url or len(url) > MAX_URL or any(c.isspace() for c in url):
         return False
-    match = _URL.match(url)
-    return bool(match) and match.group(1) in RETURN_SCHEMES
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname, parts.port
+    except ValueError:
+        return False
+    if parts.query or parts.fragment or "@" in parts.netloc or "\\" in url:
+        return False
+    if parts.scheme == "psikord":
+        return parts.netloc == "google" and parts.path == ""
+    if parts.scheme in ("exp", "exps"):
+        return parts.path == EXPO_YOLU and _expo_host_ok(host)
+    return False
 
 
 def _now(now):
@@ -36,12 +61,15 @@ def _iso(moment):
     return moment.isoformat(timespec="seconds")
 
 
-def _digest(kod):
-    return hashlib.sha256(kod.encode()).hexdigest()
+def _digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
 
 
 def start(conn, amac, geri_donus, *, ad_soyad=None, rol_talebi=None, kullanici_id=None, now=None):
-    """Yeni akış kaydı açar. Dönüş: {"state", "verifier", "challenge"}."""
+    """Yeni akış kaydı açar. Dönüş: {"state", "verifier", "challenge", "istemci_gizli"}.
+
+    ``istemci_gizli`` yalnız akışı başlatan uygulamaya verilir; kod ancak onunla bozdurulabilir.
+    """
     if amac not in AMACLAR:
         raise ValueError("Geçersiz amaç.")
     if not valid_return_url(geri_donus):
@@ -61,14 +89,16 @@ def start(conn, amac, geri_donus, *, ad_soyad=None, rol_talebi=None, kullanici_i
     )
     state = secrets.token_urlsafe(32)
     verifier, challenge = make_pkce()
+    client_secret = secrets.token_urlsafe(32)
     conn.execute(
-        """INSERT INTO google_oturum (state, amac, verifier, geri_donus, ad_soyad, rol_talebi, kullanici_id, bitis)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+        """INSERT INTO google_oturum (state, amac, verifier, geri_donus, ad_soyad, rol_talebi, kullanici_id,
+                                      istemci_ozeti, bitis)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
         (state, amac, verifier, geri_donus, ad_soyad, rol_talebi if amac == "kayit" else None,
-         kullanici_id, _iso(moment + STATE_SURESI)),
+         kullanici_id, _digest(client_secret), _iso(moment + STATE_SURESI)),
     )
     conn.commit()
-    return {"state": state, "verifier": verifier, "challenge": challenge}
+    return {"state": state, "verifier": verifier, "challenge": challenge, "istemci_gizli": client_secret}
 
 
 def lookup(conn, state, *, now=None):
@@ -140,15 +170,18 @@ def fail(conn, state, sonuc, *, now=None):
     return {"geri_donus": record["geri_donus"], "sonuc": sonuc} if record else None
 
 
-def redeem(conn, kod, *, now=None):
-    """Kodu bir kez bozdurur; hesap hâlâ aktifse kullanıcıyı döner."""
+def redeem(conn, kod, istemci_gizli, *, now=None):
+    """Kodu bir kez bozdurur. Kod, onu başlatan uygulamanın ``istemci_gizli``'siyle gelmelidir.
+
+    Gizli yanlışsa kod yine de yakılır (tahmin denemesi tek atışlık). Hesap aktif değilse None.
+    """
     row = conn.execute(
         """UPDATE google_oturum SET kod_ozeti = NULL
-           WHERE kod_ozeti = %s AND kod_bitis > %s RETURNING kod_kullanici_id""",
+           WHERE kod_ozeti = %s AND kod_bitis > %s RETURNING kod_kullanici_id, istemci_ozeti""",
         (_digest(kod or ""), _iso(_now(now))),
     ).fetchone()
     conn.commit()
-    if row is None:
+    if row is None or not secrets.compare_digest(row[1], _digest(istemci_gizli or "")):
         return None
     user = get_user(conn, row[0])
     return user if user is not None and user["durum"] == "aktif" else None

@@ -27,6 +27,10 @@ def _old_sqlite_db(path):
     conn.execute("ALTER TABLE ziyaret ADD COLUMN belge_id INTEGER")
     conn.execute("ALTER TABLE kullanici ADD COLUMN randevu_adi TEXT")
     conn.execute("ALTER TABLE kullanici ADD COLUMN oturum_surumu INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE kullanici ADD COLUMN durum TEXT NOT NULL DEFAULT 'aktif'")
+    conn.execute("ALTER TABLE kullanici ADD COLUMN rol_talebi TEXT")
+    conn.execute("ALTER TABLE kullanici ADD COLUMN onaylayan_id INTEGER")
+    conn.execute("ALTER TABLE kullanici ADD COLUMN onay_zamani TEXT")
     # Silinmiş kayıtlar yüzünden id'lerde boşluk olması gerçek veride de görülür.
     conn.execute("INSERT INTO hasta (id, dosya_adi, cinsiyet) VALUES (5, 'Ayşe.pdf', 'Kadın')")
     conn.execute("INSERT INTO hasta (id, dosya_adi) VALUES (9, 'İsmail.pdf')")

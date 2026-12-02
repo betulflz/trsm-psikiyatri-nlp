@@ -4,6 +4,8 @@ from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
+from urllib.parse import urlencode
+
 from flask import Blueprint, Response, current_app, g, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
@@ -28,7 +30,8 @@ from trsm.mobile_api.auth import TOKEN_MAX_AGE_HEMSIRE, issue_token, make_serial
 from trsm.mobile_api.login_limit import LoginLimiter, client_source
 from trsm.mobile_api.patients import create_patient
 from trsm.mobile_api.report_record import MAX_ISTEK_BAYT, save_report, validate_pages
-from trsm.mobile_api import inbox
+from trsm.mobile_api import google_flow, inbox
+from trsm.mobile_api.google_oauth import GoogleError
 from trsm.ocr_rows import suggest_form_code
 from trsm.mobile_api.users import authenticate, bump_session, get_user, list_users
 
@@ -50,6 +53,8 @@ def _public(user):
         "ad_soyad": user["ad_soyad"],
         "rol": user["rol"],
         "google_bagli": user["google_sub"] is not None,
+        "google_eposta": user["google_eposta"],
+        "durum": user["durum"],
         "randevu_adi": user["randevu_adi"],
     }
 
@@ -75,7 +80,8 @@ def clinic_today(now=None):
 
 
 def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90, today=clinic_today,
-                            status_extra=lambda: {}, ocr_queue=None, login_limiter=None, search_limiter=None):
+                            status_extra=lambda: {}, ocr_queue=None, login_limiter=None, search_limiter=None,
+                            google_client=None):
     serializer = make_serializer(secret_key)
     with closing(get_connection(database_url)) as conn:
         create_schema(conn)
@@ -87,23 +93,27 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     def connect():
         return closing(get_connection(database_url))
 
+    def session_user():
+        """Geçerli Bearer oturumunun kullanıcısı; geçersizse (ya da hesap aktif değilse) None."""
+        header = request.headers.get("Authorization", "")
+        token = header[len("Bearer "):] if header.startswith("Bearer ") else ""
+        parsed = read_token(serializer, token) if token else None
+        if parsed is None:
+            return None
+        user_id, version, issued = parsed
+        with connect() as conn:
+            user = get_user(conn, user_id)
+        if user is None or user["durum"] != "aktif" or user["oturum_surumu"] != version:
+            return None
+        if user["rol"] == "hemsire" and time.time() - issued > TOKEN_MAX_AGE_HEMSIRE:
+            return None
+        return user
+
     def requires(*roles):
         def decorator(view):
             @wraps(view)
             def wrapper(*args, **kwargs):
-                header = request.headers.get("Authorization", "")
-                token = header[len("Bearer "):] if header.startswith("Bearer ") else ""
-                parsed = read_token(serializer, token) if token else None
-                user = None
-                if parsed is not None:
-                    user_id, version, issued = parsed
-                    with connect() as conn:
-                        user = get_user(conn, user_id)
-                    if user is not None and (
-                        user["oturum_surumu"] != version
-                        or (user["rol"] == "hemsire" and time.time() - issued > TOKEN_MAX_AGE_HEMSIRE)
-                    ):
-                        user = None
+                user = session_user()
                 if user is None:
                     return _error(401, "oturum_gecersiz", "Oturum geçersiz ya da süresi doldu.")
                 if roles and user["rol"] not in roles:
@@ -141,6 +151,91 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
             limiter.failed(username, source)
             return _error(401, "hatali_giris", "Kullanıcı adı ya da şifre hatalı.")
         limiter.succeeded(username, source)
+        return jsonify({"token": issue_token(serializer, user["id"], user["oturum_surumu"]), "kullanici": _public(user)})
+
+    def google_disabled():
+        return _error(503, "google_kapali", "Google ile giriş bu sunucuda kapalı.")
+
+    def _return_to(url, sonuc, kod=None):
+        params = {"sonuc": sonuc}
+        if kod:
+            params["kod"] = kod
+        response = Response(status=302)
+        response.headers["Location"] = url + ("&" if "?" in url else "?") + urlencode(params)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @bp.post("/google/baslat")
+    def google_start():
+        if google_client is None:
+            return google_disabled()
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return _error(400, "eksik_bilgi", "İstek gövdesi geçersiz.")
+        amac = body.get("amac")
+        user = None
+        if amac == "bagla":
+            user = session_user()
+            if user is None:
+                return _error(401, "oturum_gecersiz", "Oturum geçersiz ya da süresi doldu.")
+        try:
+            with connect() as conn:
+                started = google_flow.start(
+                    conn, amac, body.get("geri_donus"),
+                    ad_soyad=body.get("ad_soyad") if isinstance(body.get("ad_soyad"), str) else None,
+                    rol_talebi=body.get("rol_talebi"), kullanici_id=user["id"] if user else None,
+                )
+        except ValueError as exc:
+            return _error(400, "eksik_bilgi", str(exc))
+        return jsonify({
+            "url": google_client.authorization_url(started["state"], started["challenge"]),
+            "istemci_gizli": started["istemci_gizli"],
+        })
+
+    @bp.get("/google/geri")
+    def google_callback():
+        if google_client is None:
+            return "Google ile giriş kapalı.", 503
+        state = request.args.get("state", "")
+        code = request.args.get("code", "")
+        with connect() as conn:
+            pending = google_flow.lookup(conn, state)
+            if pending is None:
+                return "Bağlantı geçersiz ya da süresi doldu. Uygulamaya dönüp yeniden deneyin.", 400
+            if request.args.get("error") or not code:
+                failed = google_flow.fail(conn, state, "iptal" if request.args.get("error") == "access_denied" else "hata")
+                return _return_to(failed["geri_donus"], failed["sonuc"])
+            try:
+                identity = google_client.exchange(code, pending["verifier"])
+            except GoogleError as exc:
+                sonuc = "alan_izinsiz" if exc.kod in ("alan_izinsiz", "eposta_dogrulanmamis") else "hata"
+                failed = google_flow.fail(conn, state, sonuc)
+                return _return_to(failed["geri_donus"], failed["sonuc"])
+            try:
+                done = google_flow.complete(conn, state, identity)
+            except ValueError:
+                return "Bağlantı geçersiz ya da süresi doldu. Uygulamaya dönüp yeniden deneyin.", 400
+        return _return_to(done["geri_donus"], done["sonuc"], done["kod"])
+
+    @bp.post("/google/degistir")
+    def google_redeem():
+        if google_client is None:
+            return google_disabled()
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        kod, secret = body.get("kod"), body.get("istemci_gizli")
+        if not all(isinstance(v, str) and 0 < len(v) <= 200 for v in (kod, secret)):
+            return _error(400, "eksik_bilgi", "Kod ve istemci gizlisi gerekli.")
+        source = client_source()
+        if limiter.locked("google", source):
+            return _error(429, "giris_kilitli", "Çok fazla hatalı deneme. 10 dakika sonra tekrar deneyin.")
+        with connect() as conn:
+            user = google_flow.redeem(conn, kod, secret)
+        if user is None:
+            limiter.failed("google", source)
+            return _error(401, "kod_gecersiz", "Giriş kodu geçersiz ya da süresi doldu.")
+        limiter.succeeded("google", source)
         return jsonify({"token": issue_token(serializer, user["id"], user["oturum_surumu"]), "kullanici": _public(user)})
 
     @bp.post("/cikis")

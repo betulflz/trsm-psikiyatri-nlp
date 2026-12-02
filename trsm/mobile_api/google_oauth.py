@@ -64,8 +64,14 @@ def check_claims(claims, client_id, allowed_domain, now):
     if claims.get("email_verified") is not True:
         raise GoogleError("eposta_dogrulanmamis")
     email = email.strip().lower()
-    if allowed_domain and email.rsplit("@", 1)[1] != allowed_domain.lower():
-        raise GoogleError("alan_izinsiz")
+    if allowed_domain:
+        allowed = allowed_domain.lower()
+        if email.rsplit("@", 1)[1] != allowed:
+            raise GoogleError("alan_izinsiz")
+        # gmail.com alanını Google yönetir. Başka alanda tüketici hesabı o e-postayla da açılabildiği için
+        # kurumun Workspace üyeliğini gösteren `hd` iddiası şart.
+        if allowed != "gmail.com" and str(claims.get("hd", "")).lower() != allowed:
+            raise GoogleError("alan_izinsiz")
     name = claims.get("name")
     return {"sub": sub, "email": email, "ad_soyad": name.strip() if isinstance(name, str) and name.strip() else email}
 
@@ -94,7 +100,7 @@ class GoogleClient:
         self._clock = clock
 
     def authorization_url(self, state, code_challenge):
-        query = urllib.parse.urlencode({
+        params = {
             "client_id": self.config.client_id,
             "redirect_uri": self.config.redirect_uri,
             "response_type": "code",
@@ -103,7 +109,11 @@ class GoogleClient:
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
             "prompt": "select_account",
-        })
+        }
+        domain = self.config.allowed_domain
+        if domain and domain != "gmail.com":
+            params["hd"] = domain  # yalnızca ipucu; asıl denetim check_claims'te
+        query = urllib.parse.urlencode(params)
         return f"{AUTH_URL}?{query}"
 
     def exchange(self, code, code_verifier):

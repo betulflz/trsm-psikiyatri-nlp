@@ -36,6 +36,7 @@ from trsm.treatment_timeline import build_patient_drug_trend, list_treatment_cha
 from trsm.mobile_api import create_mobile_blueprint
 from trsm.mobile_api.auth import load_or_create_secret
 from trsm.mobile_api.assignment import filter_candidates, visible_person_filter
+from trsm.mobile_api.google_oauth import GoogleClient, GoogleConfig
 from trsm.mobile_api.network_guard import restrict_legacy_to_loopback
 from trsm.mobile_api.users import authenticate
 from trsm.runtime_paths import runtime_data_paths
@@ -68,6 +69,7 @@ app.register_blueprint(create_mobile_blueprint(
         "semptom_indeksi": INDEX_PATH.exists(),
         "ollama": qwen_status(LLM_MODEL_NAME)["kullanilabilir"],
     },
+    google_client=GoogleClient(_google_config) if (_google_config := GoogleConfig.from_env(os.environ)) else None,
 ))
 
 print("Model yükleniyor...")

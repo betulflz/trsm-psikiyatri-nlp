@@ -94,6 +94,22 @@ def test_queue_removes_identity_before_storing():
     assert "Ayşe" not in repr(jobs._jobs)  # ham metin bellekte de kalmaz
 
 
+def test_queue_cuts_repetition_loop_and_flags_it():
+    jobs = ocr.OcrQueue(reader=lambda jpeg: "Lustral 50 mg\n" + "tamam " * 12, start_worker=False)
+    job = jobs.submit(photo(), owner_id=1)
+    jobs.run_pending()
+    done = jobs.status(job["is_id"], 1)
+    assert done["metin"] == "Lustral 50 mg\ntamam"
+    assert done["dongu_kesildi"] is True
+
+
+def test_queue_does_not_flag_normal_text():
+    jobs = ocr.OcrQueue(reader=lambda jpeg: "okunan metin", start_worker=False)
+    job = jobs.submit(photo(), owner_id=1)
+    jobs.run_pending()
+    assert "dongu_kesildi" not in jobs.status(job["is_id"], 1)
+
+
 def test_queue_hides_other_users_jobs():
     jobs = ocr.OcrQueue(reader=lambda jpeg: "x", start_worker=False)
     job = jobs.submit(photo(), owner_id=1)
@@ -128,7 +144,7 @@ def api(monkeypatch, jobs):
     # OCR veri tabanına yazmaz; yalnızca oturum/rol doğrulaması için bağlantı kullanır.
     monkeypatch.setattr(blueprint, "get_connection", lambda _: MagicMock())
     monkeypatch.setattr(blueprint, "create_schema", lambda _: None)
-    monkeypatch.setattr(blueprint, "get_user", lambda _, uid: {"id": uid, "rol": "admin" if uid == 2 else "doktor", "oturum_surumu": 0})
+    monkeypatch.setattr(blueprint, "get_user", lambda _, uid: {"id": uid, "rol": "admin" if uid == 2 else "doktor", "oturum_surumu": 0, "durum": "aktif"})
     app = Flask(__name__)
     app.register_blueprint(blueprint.create_mobile_blueprint("fake", "secret", ocr_queue=jobs))
     return app.test_client()
@@ -169,3 +185,71 @@ def test_request_size_limit(api):
     response = api.post("/api/m/rapor/ocr", headers=headers(), data={"foto": (io.BytesIO(b"x" * (ocr.MAX_IMAGE_BYTES + 70_000)), "x.jpg")})
     assert response.status_code == 413
     assert response.is_json
+
+
+def _fake_urlopen(payload=None, error=None):
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return payload
+
+    def urlopen(request, timeout):
+        if error:
+            raise error
+        urlopen.request, urlopen.timeout = request, timeout
+        return Response()
+
+    return urlopen
+
+
+def test_read_with_modal_sends_jpeg_and_token(monkeypatch):
+    monkeypatch.setenv("TRSM_OCR_MODAL_URL", "https://modal.example/oku")
+    monkeypatch.setenv("TRSM_OCR_MODAL_TOKEN", "gizli")
+    fake = _fake_urlopen(b'{"metin": " Lustral 50 mg ", "model": "2b"}')
+    monkeypatch.setattr(ocr.urllib.request, "urlopen", fake)
+    text = ocr.read_with_modal(b"jpeg")
+    assert text == "Lustral 50 mg" and text.motor == "2b"
+    assert fake.request.data == b"jpeg"
+    assert fake.request.get_header("Authorization") == "Bearer gizli"
+
+
+def test_read_with_modal_requires_settings(monkeypatch):
+    monkeypatch.delenv("TRSM_OCR_MODAL_URL", raising=False)
+    with pytest.raises(ocr.OcrError):
+        ocr.read_with_modal(b"jpeg")
+
+
+@pytest.mark.parametrize("payload", [b"bozuk", b'{"x": 1}', b'{"metin": 5}'])
+def test_read_with_modal_rejects_bad_response(monkeypatch, payload):
+    monkeypatch.setenv("TRSM_OCR_MODAL_URL", "https://modal.example/oku")
+    monkeypatch.setenv("TRSM_OCR_MODAL_TOKEN", "gizli")
+    monkeypatch.setattr(ocr.urllib.request, "urlopen", _fake_urlopen(payload))
+    with pytest.raises(ocr.OcrError):
+        ocr.read_with_modal(b"jpeg")
+
+
+def test_read_page_falls_back_to_local_qwen(monkeypatch):
+    monkeypatch.setenv("TRSM_OCR_MODAL_URL", "https://modal.example/oku")
+    monkeypatch.setenv("TRSM_OCR_MODAL_TOKEN", "gizli")
+    monkeypatch.setattr(ocr.urllib.request, "urlopen", _fake_urlopen(error=OSError("kapalı")))
+    monkeypatch.setattr(ocr, "read_with_qwen", lambda jpeg: "yerel metin")
+    text = ocr.read_page(b"jpeg")
+    assert text == "yerel metin" and text.motor == ocr.OCR_MODEL
+
+
+def test_read_page_without_modal_uses_local_qwen(monkeypatch):
+    monkeypatch.delenv("TRSM_OCR_MODAL_URL", raising=False)
+    monkeypatch.setattr(ocr, "read_with_qwen", lambda jpeg: "yerel metin")
+    assert ocr.read_page(b"jpeg") == "yerel metin"
+
+
+def test_job_reports_engine_that_read_the_page():
+    jobs = ocr.OcrQueue(reader=lambda jpeg: ocr.OcrText("Rapor", motor="modal-2b"), start_worker=False)
+    job = jobs.submit(photo(), owner_id=1)
+    jobs.run_pending()
+    assert jobs.status(job["is_id"], 1)["motor"] == "modal-2b"

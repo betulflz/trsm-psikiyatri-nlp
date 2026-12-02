@@ -350,6 +350,7 @@ CREATE TABLE IF NOT EXISTS google_oturum (
     ad_soyad TEXT,
     rol_talebi TEXT,
     kullanici_id INTEGER REFERENCES kullanici (id),
+    istemci_ozeti TEXT NOT NULL,
     bitis TEXT NOT NULL,
     kullanildi BOOLEAN NOT NULL DEFAULT FALSE,
     kod_ozeti TEXT UNIQUE,

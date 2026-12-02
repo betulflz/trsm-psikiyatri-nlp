@@ -28,18 +28,40 @@ def _register(conn, ident=IDENT, now=T0):
     return flow.complete(conn, s["state"], ident, now=now)
 
 
-def test_valid_return_url():
-    assert flow.valid_return_url("psikord://google")
-    assert flow.valid_return_url("exp://192.168.1.5:8081/--/google")
-    assert flow.valid_return_url("exps://u.example/--/google")
-    for bad in ("https://kotu.example", "javascript:alert(1)", "psikord://x y", "psikord://x\nHost: y", "", "psikord://" + "a" * 400):
-        assert not flow.valid_return_url(bad)
+@pytest.mark.parametrize("url", [
+    "psikord://google",
+    "exp://192.168.1.5:8081/--/google",
+    "exp://10.0.0.7:8081/--/google",
+    "exp://172.20.1.2:19000/--/google",
+    "exp://localhost:8081/--/google",
+    "exp://127.0.0.1:8081/--/google",
+    "exps://abc-xyz-8081.exp.direct/--/google",
+])
+def test_valid_return_url_accepts(url):
+    assert flow.valid_return_url(url)
+
+
+@pytest.mark.parametrize("url", [
+    "https://kotu.example", "javascript:alert(1)", "psikord://x y", "psikord://x\nHost: y", "",
+    "psikord://" + "a" * 400,
+    "psikord://baska", "psikord://google/ek", "psikord://google?kod=1", "psikord://google#x",
+    "exp://kotu.example/--/google",                 # herkese açık sunucu
+    "exp://8.8.8.8:8081/--/google",                 # özel olmayan IP
+    "exp://192.168.1.5@kotu.example/--/google",     # kullanıcı bilgisi ile host gizleme
+    "exp://192.168.1.5:8081/--/baska",
+    "exp://192.168.1.5:8081/--/google?x=1",
+    "exps://exp.direct.kotu.example/--/google",
+    "exp://abc.exp.direct.evil.com/--/google",
+])
+def test_valid_return_url_rejects(url):
+    assert not flow.valid_return_url(url)
 
 
 def test_start_returns_state_verifier_challenge_and_lookup_works():
     conn = _conn()
     s = flow.start(conn, "giris", BACK, now=T0)
     assert s["state"] and s["verifier"] and s["challenge"] and s["challenge"] != s["verifier"]
+    assert s["istemci_gizli"] and s["istemci_gizli"] not in (s["state"], s["verifier"])
     found = flow.lookup(conn, s["state"], now=T0)
     assert found == {"amac": "giris", "verifier": s["verifier"], "geri_donus": BACK}
     assert flow.lookup(conn, "yok", now=T0) is None
@@ -114,13 +136,13 @@ def test_active_user_gets_single_use_code_valid_sixty_seconds():
     s = flow.start(conn, "giris", BACK, now=T0)
     out = flow.complete(conn, s["state"], IDENT, now=T0)
     assert out["sonuc"] == "tamam" and out["kod"]
-    assert flow.redeem(conn, out["kod"], now=T0 + timedelta(seconds=59))["id"] == user_id
-    assert flow.redeem(conn, out["kod"], now=T0 + timedelta(seconds=10)) is None  # ikinci kullanım
+    assert flow.redeem(conn, out["kod"], s["istemci_gizli"], now=T0 + timedelta(seconds=59))["id"] == user_id
+    assert flow.redeem(conn, out["kod"], s["istemci_gizli"], now=T0 + timedelta(seconds=10)) is None  # ikinci kullanım
 
     s2 = flow.start(conn, "giris", BACK, now=T0)
     late = flow.complete(conn, s2["state"], IDENT, now=T0)
-    assert flow.redeem(conn, late["kod"], now=T0 + timedelta(seconds=61)) is None
-    assert flow.redeem(conn, "uydurma", now=T0) is None
+    assert flow.redeem(conn, late["kod"], s2["istemci_gizli"], now=T0 + timedelta(seconds=61)) is None
+    assert flow.redeem(conn, "uydurma", "gizli", now=T0) is None
 
 
 def test_redeem_refuses_user_no_longer_active():
@@ -133,7 +155,20 @@ def test_redeem_refuses_user_no_longer_active():
     out = flow.complete(conn, s["state"], IDENT, now=T0)
     conn.execute("UPDATE kullanici SET durum = 'reddedildi' WHERE id = %s", (user_id,))
     conn.commit()
-    assert flow.redeem(conn, out["kod"], now=T0) is None
+    assert flow.redeem(conn, out["kod"], s["istemci_gizli"], now=T0) is None
+
+
+def test_redeem_needs_the_client_secret_that_started_the_flow_and_burns_the_code():
+    conn = _conn()
+    admin_id = _admin(conn)
+    _register(conn)
+    decide(conn, find_by_google_sub(conn, "sub-1")["id"], admin_id, True, rol="doktor")
+    s = flow.start(conn, "giris", BACK, now=T0)
+    other = flow.start(conn, "giris", BACK, now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    assert flow.redeem(conn, out["kod"], other["istemci_gizli"], now=T0) is None   # başka akışın gizlisi
+    assert flow.redeem(conn, out["kod"], s["istemci_gizli"], now=T0) is None       # kod yanlış denemede yandı
+    assert flow.redeem(conn, out["kod"], "", now=T0) is None
 
 
 def test_state_is_single_use():

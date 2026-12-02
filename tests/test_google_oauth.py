@@ -114,3 +114,20 @@ def test_config_from_env():
     open_config = GoogleConfig.from_env({"TRSM_GOOGLE_CLIENT_ID": "a", "TRSM_GOOGLE_CLIENT_SECRET": "b",
                                          "TRSM_PUBLIC_URL": "https://x.example", "TRSM_GOOGLE_IZINLI_ALAN": ""})
     assert open_config.allowed_domain is None
+
+
+def test_check_claims_non_gmail_domain_requires_hd_claim():
+    claims = _claims(email="dr@hastane.edu.tr")
+    with pytest.raises(GoogleError) as no_hd:  # tüketici hesabı kurum e-postasıyla açılmış olabilir
+        check_claims(claims, CLIENT_ID, "hastane.edu.tr", NOW)
+    assert no_hd.value.kod == "alan_izinsiz"
+    with pytest.raises(GoogleError):
+        check_claims({**claims, "hd": "baska.edu.tr"}, CLIENT_ID, "hastane.edu.tr", NOW)
+    assert check_claims({**claims, "hd": "Hastane.edu.tr"}, CLIENT_ID, "hastane.edu.tr", NOW)["email"] == "dr@hastane.edu.tr"
+
+
+def test_authorization_url_hints_hd_only_for_non_gmail_domain():
+    gmail = parse_qs(urlparse(GoogleClient(_config()).authorization_url("s", "c")).query)
+    assert "hd" not in gmail
+    other = GoogleConfig(CLIENT_ID, "gizli", "https://s.example/api/m/google/geri", "hastane.edu.tr")
+    assert parse_qs(urlparse(GoogleClient(other).authorization_url("s", "c")).query)["hd"] == ["hastane.edu.tr"]
