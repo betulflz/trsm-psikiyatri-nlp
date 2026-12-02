@@ -340,3 +340,19 @@ CREATE TABLE IF NOT EXISTS islem_kaydi (
     ayrinti JSONB,
     zaman TEXT NOT NULL
 );
+
+-- Google ile giriş/kayıt akışı (docs/superpowers/specs/2026-12-02-google-giris-kayit-design.md)
+CREATE TABLE IF NOT EXISTS google_oturum (
+    state TEXT PRIMARY KEY,
+    amac TEXT NOT NULL CHECK (amac IN ('giris', 'kayit', 'bagla')),
+    verifier TEXT NOT NULL,
+    geri_donus TEXT NOT NULL,
+    ad_soyad TEXT,
+    rol_talebi TEXT,
+    kullanici_id INTEGER REFERENCES kullanici (id),
+    bitis TEXT NOT NULL,
+    kullanildi BOOLEAN NOT NULL DEFAULT FALSE,
+    kod_ozeti TEXT UNIQUE,
+    kod_kullanici_id INTEGER REFERENCES kullanici (id),
+    kod_bitis TEXT
+);

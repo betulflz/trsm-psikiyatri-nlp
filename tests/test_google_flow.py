@@ -1,0 +1,175 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from tests.pg import fresh_connection
+from trsm.db import create_schema
+from trsm.mobile_api import google_flow as flow
+from trsm.mobile_api.users import create_google_user, decide, ensure_user, find_by_google_sub
+
+BACK = "psikord://google"
+IDENT = {"sub": "sub-1", "email": "ali@gmail.com", "ad_soyad": "Ali Veli"}
+T0 = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+
+
+def _conn():
+    conn = fresh_connection()
+    create_schema(conn)
+    return conn
+
+
+def _admin(conn):
+    ensure_user(conn, "admin", "Demo Admin", "admin", "x")
+    return conn.execute("SELECT id FROM kullanici WHERE kullanici_adi = 'admin'").fetchone()[0]
+
+
+def _register(conn, ident=IDENT, now=T0):
+    s = flow.start(conn, "kayit", BACK, ad_soyad="Ali Veli", rol_talebi="doktor", now=now)
+    return flow.complete(conn, s["state"], ident, now=now)
+
+
+def test_valid_return_url():
+    assert flow.valid_return_url("psikord://google")
+    assert flow.valid_return_url("exp://192.168.1.5:8081/--/google")
+    assert flow.valid_return_url("exps://u.example/--/google")
+    for bad in ("https://kotu.example", "javascript:alert(1)", "psikord://x y", "psikord://x\nHost: y", "", "psikord://" + "a" * 400):
+        assert not flow.valid_return_url(bad)
+
+
+def test_start_returns_state_verifier_challenge_and_lookup_works():
+    conn = _conn()
+    s = flow.start(conn, "giris", BACK, now=T0)
+    assert s["state"] and s["verifier"] and s["challenge"] and s["challenge"] != s["verifier"]
+    found = flow.lookup(conn, s["state"], now=T0)
+    assert found == {"amac": "giris", "verifier": s["verifier"], "geri_donus": BACK}
+    assert flow.lookup(conn, "yok", now=T0) is None
+
+
+@pytest.mark.parametrize("amac, kwargs", [
+    ("sihir", {}),
+    ("kayit", {}),
+    ("kayit", {"ad_soyad": "A", "rol_talebi": "doktor"}),
+    ("kayit", {"ad_soyad": "Ali Veli", "rol_talebi": "admin"}),
+    ("bagla", {}),
+])
+def test_start_validates_inputs(amac, kwargs):
+    with pytest.raises(ValueError):
+        flow.start(_conn(), amac, BACK, now=T0, **kwargs)
+
+
+def test_start_rejects_foreign_return_url():
+    with pytest.raises(ValueError):
+        flow.start(_conn(), "giris", "https://kotu.example", now=T0)
+
+
+def test_login_unknown_google_account():
+    conn = _conn()
+    s = flow.start(conn, "giris", BACK, now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    assert out == {"geri_donus": BACK, "sonuc": "kayitli_degil", "kod": None}
+
+
+def test_register_creates_pending_and_audits():
+    conn = _conn()
+    out = _register(conn)
+    assert out["sonuc"] == "kayit_alindi" and out["kod"] is None
+    user = find_by_google_sub(conn, "sub-1")
+    assert user["durum"] == "bekliyor" and user["rol_talebi"] == "doktor" and user["ad_soyad"] == "Ali Veli"
+    assert conn.execute("SELECT count(*) FROM islem_kaydi WHERE islem = 'google_kayit'").fetchone()[0] == 1
+
+
+def test_register_twice_with_same_sub_does_not_duplicate():
+    conn = _conn()
+    _register(conn)
+    out = _register(conn)
+    assert out["sonuc"] == "bekliyor"
+    assert conn.execute("SELECT count(*) FROM kullanici WHERE google_sub = 'sub-1'").fetchone()[0] == 1
+
+
+def test_rejected_user_stays_rejected_on_register_and_login():
+    conn = _conn()
+    admin_id = _admin(conn)
+    _register(conn)
+    decide(conn, find_by_google_sub(conn, "sub-1")["id"], admin_id, False)
+    assert _register(conn)["sonuc"] == "reddedildi"
+    s = flow.start(conn, "giris", BACK, now=T0)
+    assert flow.complete(conn, s["state"], IDENT, now=T0)["sonuc"] == "reddedildi"
+    assert find_by_google_sub(conn, "sub-1")["durum"] == "reddedildi"
+
+
+def test_pending_user_login_gets_bekliyor_without_code():
+    conn = _conn()
+    _register(conn)
+    s = flow.start(conn, "giris", BACK, now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    assert out["sonuc"] == "bekliyor" and out["kod"] is None
+
+
+def test_active_user_gets_single_use_code_valid_sixty_seconds():
+    conn = _conn()
+    admin_id = _admin(conn)
+    _register(conn)
+    user_id = find_by_google_sub(conn, "sub-1")["id"]
+    decide(conn, user_id, admin_id, True, rol="doktor")
+    s = flow.start(conn, "giris", BACK, now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    assert out["sonuc"] == "tamam" and out["kod"]
+    assert flow.redeem(conn, out["kod"], now=T0 + timedelta(seconds=59))["id"] == user_id
+    assert flow.redeem(conn, out["kod"], now=T0 + timedelta(seconds=10)) is None  # ikinci kullanım
+
+    s2 = flow.start(conn, "giris", BACK, now=T0)
+    late = flow.complete(conn, s2["state"], IDENT, now=T0)
+    assert flow.redeem(conn, late["kod"], now=T0 + timedelta(seconds=61)) is None
+    assert flow.redeem(conn, "uydurma", now=T0) is None
+
+
+def test_redeem_refuses_user_no_longer_active():
+    conn = _conn()
+    admin_id = _admin(conn)
+    _register(conn)
+    user_id = find_by_google_sub(conn, "sub-1")["id"]
+    decide(conn, user_id, admin_id, True, rol="doktor")
+    s = flow.start(conn, "giris", BACK, now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    conn.execute("UPDATE kullanici SET durum = 'reddedildi' WHERE id = %s", (user_id,))
+    conn.commit()
+    assert flow.redeem(conn, out["kod"], now=T0) is None
+
+
+def test_state_is_single_use():
+    conn = _conn()
+    s = flow.start(conn, "giris", BACK, now=T0)
+    flow.complete(conn, s["state"], IDENT, now=T0)
+    with pytest.raises(ValueError):
+        flow.complete(conn, s["state"], IDENT, now=T0)
+    assert flow.lookup(conn, s["state"], now=T0) is None
+
+
+def test_state_expires_after_ten_minutes():
+    conn = _conn()
+    s = flow.start(conn, "giris", BACK, now=T0)
+    assert flow.lookup(conn, s["state"], now=T0 + timedelta(minutes=9, seconds=59)) is not None
+    assert flow.lookup(conn, s["state"], now=T0 + timedelta(minutes=10, seconds=1)) is None
+    with pytest.raises(ValueError):
+        flow.complete(conn, s["state"], IDENT, now=T0 + timedelta(minutes=11))
+
+
+def test_link_flow_and_conflict():
+    conn = _conn()
+    ensure_user(conn, "doktor", "Demo Doktor", "doktor", "x")
+    ensure_user(conn, "hemsire", "Demo Hemşire", "hemsire", "x")
+    ids = {r[0]: r[1] for r in conn.execute("SELECT kullanici_adi, id FROM kullanici")}
+    s = flow.start(conn, "bagla", BACK, kullanici_id=ids["doktor"], now=T0)
+    assert flow.complete(conn, s["state"], IDENT, now=T0)["sonuc"] == "baglandi"
+    assert find_by_google_sub(conn, "sub-1")["id"] == ids["doktor"]
+    assert conn.execute("SELECT count(*) FROM islem_kaydi WHERE islem = 'google_baglandi'").fetchone()[0] == 1
+    s2 = flow.start(conn, "bagla", BACK, kullanici_id=ids["hemsire"], now=T0)
+    assert flow.complete(conn, s2["state"], IDENT, now=T0)["sonuc"] == "baska_hesapta"
+
+
+def test_fail_consumes_state_and_returns_return_url():
+    conn = _conn()
+    s = flow.start(conn, "giris", BACK, now=T0)
+    assert flow.fail(conn, s["state"], "iptal", now=T0) == {"geri_donus": BACK, "sonuc": "iptal"}
+    assert flow.fail(conn, s["state"], "iptal", now=T0) is None
+    assert flow.fail(conn, "yok", "hata", now=T0) is None
