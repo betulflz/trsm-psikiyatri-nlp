@@ -206,6 +206,7 @@ def test_pending_doctor_absent_from_doctor_list_and_cannot_be_assigned(api):
         with pytest.raises(RecordError):
             assign(conn, hasta, pending["id"], "admin_atadi", admin_id)
         decide(conn, pending["id"], admin_id, True, rol="doktor")
+        conn.commit()
     doctors = client.get("/api/m/doktorlar", headers=_login(client, "admin")).get_json()["doktorlar"]
     assert pending["id"] in [d["id"] for d in doctors]
 
@@ -222,3 +223,39 @@ def test_pending_doctor_is_not_matched_by_appointment_name(api):
         parsed = ParseResult(rows=[AppointmentRow(_fold_name("Deneme Hasta"), None, fold_doctor_name("Yeni Doktor"), date(2026, 10, 12))])
         summary = store_appointments(conn, parsed, admin_id, date(2026, 10, 12))
     assert summary["taninmayan_doktor"] == 1 and summary["eklenen"] == 0
+
+
+def test_decide_does_not_commit_so_callers_can_log_in_the_same_transaction():
+    conn = _conn()
+    admin_id = _admin(conn)
+    user = create_google_user(conn, "ali@gmail.com", "sub-1", "Ali Veli", "doktor")
+    decide(conn, user["id"], admin_id, True, rol="doktor")
+    conn.rollback()
+    assert find_by_google_sub(conn, "sub-1")["durum"] == "bekliyor"
+
+
+def test_decide_is_atomic_against_a_concurrent_decision(monkeypatch):
+    from trsm.mobile_api import users as users_module
+    conn = _conn()
+    admin_id = _admin(conn)
+    user = create_google_user(conn, "ali@gmail.com", "sub-1", "Ali Veli", "doktor")
+    stale = dict(users_module.get_user(conn, user["id"]))            # karar okunurken hâlâ "bekliyor"
+    conn.execute("UPDATE kullanici SET durum = 'reddedildi' WHERE id = %s", (user["id"],))   # başka yönetici reddetti
+    monkeypatch.setattr(users_module, "get_user", lambda c, uid: stale)
+    assert decide(conn, user["id"], admin_id, True, rol="doktor") is None
+    assert conn.execute("SELECT durum FROM kullanici WHERE id = %s", (user["id"],)).fetchone()[0] == "reddedildi"
+
+
+def test_status_change_and_audit_record_land_together(api, monkeypatch):
+    client, path, pending = api
+    from trsm.mobile_api import blueprint
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("iz kaydı yazılamadı")
+
+    monkeypatch.setattr(blueprint, "log_action", boom)
+    client.application.testing = False
+    r = client.post(f"/api/m/kullanicilar/{pending['id']}/onayla", json={"rol": "doktor"}, headers=_login(client, "admin"))
+    assert r.status_code == 500
+    with closing(get_connection(path)) as conn:
+        assert conn.execute("SELECT durum FROM kullanici WHERE id = %s", (pending["id"],)).fetchone()[0] == "bekliyor"

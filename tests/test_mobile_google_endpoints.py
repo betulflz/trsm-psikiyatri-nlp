@@ -79,6 +79,7 @@ def _approve(path, sub="sub-1", rol="doktor"):
     with closing(get_connection(path)) as conn:
         admin_id = conn.execute("SELECT id FROM kullanici WHERE kullanici_adi = 'admin'").fetchone()[0]
         decide(conn, find_by_google_sub(conn, sub)["id"], admin_id, True, rol=rol)
+        conn.commit()
 
 
 def test_full_register_flow_ends_pending_without_token(ctx):

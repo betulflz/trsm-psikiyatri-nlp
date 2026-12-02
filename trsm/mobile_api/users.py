@@ -100,7 +100,8 @@ def list_pending(conn):
 
 
 def decide(conn, user_id, admin_id, approve, rol=None):
-    """Bekleyen hesabı onaylar ya da reddeder; bekleyen değilse None. Commit eder."""
+    """Bekleyen hesabı onaylar ya da reddeder; bekleyen değilse None. Commit ETMEZ: çağıran, iz kaydıyla
+    birlikte tek işlemde commit eder. Geçiş koşullu UPDATE ile atomiktir (eşzamanlı ikinci karar None alır)."""
     user = get_user(conn, user_id)
     if user is None or user["durum"] != "bekliyor":
         return None
@@ -108,14 +109,15 @@ def decide(conn, user_id, admin_id, approve, rol=None):
         rol = rol or user["rol_talebi"]
         if rol not in ROLLER:
             raise ValueError(f"Bilinmeyen rol: {rol}")
-        conn.execute(
-            "UPDATE kullanici SET durum = 'aktif', rol = %s, onaylayan_id = %s, onay_zamani = %s WHERE id = %s",
+        row = conn.execute(
+            """UPDATE kullanici SET durum = 'aktif', rol = %s, onaylayan_id = %s, onay_zamani = %s
+               WHERE id = %s AND durum = 'bekliyor' RETURNING id""",
             (rol, admin_id, _now(), user_id),
-        )
+        ).fetchone()
     else:
-        conn.execute(
-            "UPDATE kullanici SET durum = 'reddedildi', onaylayan_id = %s, onay_zamani = %s WHERE id = %s",
+        row = conn.execute(
+            """UPDATE kullanici SET durum = 'reddedildi', onaylayan_id = %s, onay_zamani = %s
+               WHERE id = %s AND durum = 'bekliyor' RETURNING id""",
             (admin_id, _now(), user_id),
-        )
-    conn.commit()
-    return get_user(conn, user_id)
+        ).fetchone()
+    return get_user(conn, user_id) if row is not None else None
