@@ -1,8 +1,10 @@
 import { View, Alert } from 'react-native';
 import { useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
-import { FormField, Button } from '@/ui';
-import { useKullanicilar } from '@/api/hooks';
+import { FormField, Button, SegmentedControl } from '@/ui';
+import { describeError } from '@/api/errors';
+import { useKullaniciKarari, useKullanicilar } from '@/api/hooks';
+import type { Rol } from '@/lib/roleTabs';
 import type { Kullanici } from '@/api/types';
 import { initials } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -25,11 +27,79 @@ export function KullanicilarEkrani() {
       ) : !query.data ? (
         <Skeleton height={200} radius={18} />
       ) : (
-        query.data.map((user) => (
-          <KullaniciSatiri key={user.id} user={user} client={client} />
-      ))
+        <>
+          <BekleyenBolumu users={query.data.kullanicilar.filter((u) => u.durum === 'bekliyor')} />
+          {query.data.kullanicilar
+            .filter((u) => u.durum !== 'bekliyor')
+            .map((user) => (
+              <KullaniciSatiri key={user.id} user={user} client={client} />
+            ))}
+        </>
       )}
     </Screen>
+  );
+}
+
+const ROL_SECENEKLERI: { value: Rol; label: string }[] = [
+  { value: 'doktor', label: 'Doktor' },
+  { value: 'hemsire', label: 'Hemşire' },
+  { value: 'admin', label: 'Admin' },
+];
+
+function BekleyenBolumu({ users }: { users: Kullanici[] }) {
+  if (users.length === 0) return null;
+  return (
+    <View style={{ gap: 10 }}>
+      <Text variant="heading">{`Onay bekleyenler (${users.length})`}</Text>
+      {users.map((user) => (
+        <BekleyenSatiri key={user.id} user={user} />
+      ))}
+    </View>
+  );
+}
+
+function BekleyenSatiri({ user }: { user: Kullanici }) {
+  const { colors } = useTheme();
+  const karar = useKullaniciKarari();
+  const istenen: Rol = user.rol_talebi === 'hemsire' ? 'hemsire' : 'doktor';
+  const [rol, setRol] = useState<Rol>(istenen);
+  const [hata, setHata] = useState<string | null>(null);
+  const [calisiyor, setCalisiyor] = useState(false);
+  async function run(islem: () => Promise<void>) {
+    setHata(null);
+    setCalisiyor(true);
+    try {
+      await islem();
+    } catch (error) {
+      setHata(describeError(error).message);
+    } finally {
+      setCalisiyor(false);
+    }
+  }
+  return (
+    <Card style={{ gap: 10 }}>
+      <View style={{ gap: 2 }}>
+        <Text variant="body" weight={700}>
+          {user.ad_soyad}
+        </Text>
+        {user.google_eposta ? (
+          <Text variant="mono" color="inkMuted">
+            {user.google_eposta}
+          </Text>
+        ) : null}
+        <Text variant="label" weight={500} color="inkMuted">
+          {`İstenen rol: ${ROL_ADI[istenen]}`}
+        </Text>
+      </View>
+      <SegmentedControl<Rol> value={rol} onChange={setRol} options={ROL_SECENEKLERI} />
+      {hata && (
+        <Text variant="bodySmall" style={{ color: colors.danger }}>
+          {hata}
+        </Text>
+      )}
+      <Button title="Onayla" onPress={() => void run(() => karar.onayla(user.id, rol))} loading={calisiyor} />
+      <Button title="Reddet" variant="ghost" onPress={() => void run(() => karar.reddet(user.id))} disabled={calisiyor} />
+    </Card>
   );
 }
 
@@ -55,6 +125,7 @@ function KullaniciSatiri({ user, client }: { user: Kullanici; client: any }) {
             </View>
             <View style={{ alignItems: 'flex-end', gap: 4 }}>
               <Chip label={ROL_ADI[user.rol]} tone="primary" />
+              {user.durum === 'reddedildi' && <Chip label="Reddedildi" tone="danger" />}
               <Text variant="label" weight={500} color="inkMuted">
                 {user.google_bagli ? 'Google bağlı' : 'Google yok'}
               </Text>

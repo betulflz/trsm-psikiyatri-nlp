@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Rol } from '@/lib/roleTabs';
 import { useAuth } from '@/auth/AuthProvider';
 import type { BekleyenRapor, BelgeDetayi, BelgeOzeti, GonderilenRapor, HastaDetayi, HastaOzeti, Kullanici, NotSayfasi, Ozet, SistemDurumu } from './types';
 
@@ -71,13 +72,33 @@ export function useSistem() {
   return useQuery({ queryKey: ['sistem', uid], queryFn: () => client.get<SistemDurumu>('/api/m/sistem') });
 }
 
+export type KullaniciListesi = { kullanicilar: Kullanici[]; bekleyen_sayisi: number };
+
 export function useKullanicilar() {
-  const { client } = useAuth();
+  const { client, user } = useAuth();
   const uid = useUserKey();
   return useQuery({
     queryKey: ['kullanicilar', uid],
-    queryFn: async () => (await client.get<{ kullanicilar: Kullanici[] }>('/api/m/kullanicilar')).kullanicilar,
+    queryFn: () => client.get<KullaniciListesi>('/api/m/kullanicilar'),
+    enabled: user?.rol === 'admin',
   });
+}
+
+/** Yönetici: bekleyen hesabı onaylar ya da reddeder; liste ve rozet yenilenir. */
+export function useKullaniciKarari() {
+  const { client } = useAuth();
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['kullanicilar'] });
+  return {
+    async onayla(id: number, rol: Rol) {
+      await client.post(`/api/m/kullanicilar/${id}/onayla`, { rol });
+      await refresh();
+    },
+    async reddet(id: number) {
+      await client.post(`/api/m/kullanicilar/${id}/reddet`, {});
+      await refresh();
+    },
+  };
 }
 
 export function useGelenKutusu() {
