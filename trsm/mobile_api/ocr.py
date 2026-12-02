@@ -7,18 +7,23 @@ saklanmaz; kimlik bilgileri silinmiş metin tutulur (bkz. trsm.deidentification)
 """
 import io
 import json
+import logging
 import os
 import queue
 import secrets
 import threading
 import time
+import urllib.error
+import urllib.request
 import warnings
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from trsm.deidentification import deidentify
+from trsm.ocr_postprocess import cut_repetition
 from trsm.ollama_support import get_ollama_client, think_kwargs
 
+log = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 # Görüntü kodlayıcı süresi piksel sayısıyla hızla artar (CPU'da 1280 px ≈ 15 dk, 896 px ≈ 7 dk).
 MAX_SIDE = int(os.getenv("TRSM_OCR_MAX_SIDE", "1280"))
@@ -35,6 +40,17 @@ TALIMAT = (
     "olmayan hiçbir kelime ekleme. Okuyamadığın kelimenin yerine [?] yaz. "
     "Görüntüde okunabilir metin yoksa yalnızca [OKUNAMADI] yaz. Yalnızca metni yaz."
 )
+
+
+class OcrText(str):
+    """Okunan metin; hangi motorun okuduğunu ``motor`` özelliğinde taşır."""
+
+    motor = None
+
+    def __new__(cls, text, motor=None):
+        obj = super().__new__(cls, text)
+        obj.motor = motor
+        return obj
 
 
 class OcrError(Exception):
@@ -106,10 +122,44 @@ def read_with_qwen(jpeg):
     return response["message"]["content"].strip()
 
 
+def read_with_modal(jpeg):
+    """Sayfayı Modal'daki GPU uç noktasına gönderir (TRSM_OCR_MODAL_URL, TRSM_OCR_MODAL_TOKEN).
+
+    Uç nokta ham JPEG baytı ve ``Authorization: Bearer`` başlığı bekler, ``{"metin": ...}`` döner.
+    """
+    url = os.getenv("TRSM_OCR_MODAL_URL", "")
+    token = os.getenv("TRSM_OCR_MODAL_TOKEN", "")
+    if not url or not token:
+        raise OcrError("Modal OCR adresi veya anahtarı ayarlı değil.")
+    request = urllib.request.Request(
+        url, data=jpeg, method="POST",
+        headers={"Content-Type": "image/jpeg", "Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=float(os.getenv("TRSM_OCR_MODAL_TIMEOUT", "600"))) as response:
+            payload = json.loads(response.read())
+        text = payload["metin"]
+        if not isinstance(text, str):
+            raise TypeError
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as exc:
+        raise OcrError("Modal raporu okuyamadı.") from exc
+    return OcrText(text.strip(), motor=payload.get("model") or "modal")
+
+
+def read_page(jpeg):
+    """Modal ayarlıysa önce onu dener; ulaşılamazsa yerel Ollama'daki Qwen'e döner."""
+    if os.getenv("TRSM_OCR_MODAL_URL"):
+        try:
+            return read_with_modal(jpeg)
+        except OcrError as exc:
+            log.warning("Modal OCR başarısız, yerel Qwen'e dönülüyor: %s", exc)
+    return OcrText(read_with_qwen(jpeg), motor=OCR_MODEL)
+
+
 class OcrQueue:
     """Tek işçili kuyruk: Qwen aynı anda tek sayfa okur, diğerleri sırada bekler."""
 
-    def __init__(self, reader=read_with_qwen, max_waiting=MAX_WAITING, start_worker=True):
+    def __init__(self, reader=read_page, max_waiting=MAX_WAITING, start_worker=True):
         self._reader = reader
         self._max_waiting = max_waiting
         self._start_worker = start_worker
@@ -153,8 +203,14 @@ class OcrQueue:
     def _process(self, job_id, jpeg):
         self._update(job_id, durum="okunuyor", baslangic=time.time())
         try:
-            cleaned = deidentify(self._reader(jpeg))
-            self._update(job_id, durum="bitti", metin=cleaned["metin"], temizlenen=cleaned["temizlenen"])
+            raw = self._reader(jpeg)
+            text = cut_repetition(raw)
+            cleaned = deidentify(text)
+            fields = {"dongu_kesildi": True} if len(text) < len(raw.rstrip()) else {}
+            motor = getattr(raw, "motor", None)
+            if motor:
+                fields["motor"] = motor
+            self._update(job_id, durum="bitti", metin=cleaned["metin"], temizlenen=cleaned["temizlenen"], **fields)
         except OcrError as exc:
             self._update(job_id, durum="hata", hata=str(exc))
         except Exception:
@@ -171,7 +227,7 @@ class OcrQueue:
 
     def _public(self, job_id):
         job = self._jobs[job_id]
-        result = {"is_id": job_id, "durum": job["durum"], "motor": OCR_MODEL}
+        result = {"is_id": job_id, "durum": job["durum"], "motor": job.get("motor", OCR_MODEL)}
         if job["durum"] == "sirada":
             result["sira"] = self._order.index(job_id)
         if job["durum"] in ("okunuyor", "bitti", "hata") and "baslangic" in job:
@@ -179,6 +235,8 @@ class OcrQueue:
         if job["durum"] == "bitti":
             result["metin"] = job["metin"]
             result["temizlenen"] = job["temizlenen"]
+            if job.get("dongu_kesildi"):
+                result["dongu_kesildi"] = True
         if job["durum"] == "hata":
             result["hata"] = job["hata"]
         return result
