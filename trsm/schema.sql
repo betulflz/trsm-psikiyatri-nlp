@@ -272,6 +272,11 @@ END $$;
 -- (docs/superpowers/specs/2026-11-24-hasta-doktor-atama-design.md). Hepsi idempotent.
 ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS randevu_adi TEXT UNIQUE;
 ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS oturum_surumu INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS durum TEXT NOT NULL DEFAULT 'aktif'
+    CHECK (durum IN ('aktif', 'bekliyor', 'reddedildi'));
+ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS rol_talebi TEXT CHECK (rol_talebi IN ('doktor', 'hemsire'));
+ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS onaylayan_id INTEGER REFERENCES kullanici (id);
+ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS onay_zamani TEXT;
 ALTER TABLE belge ADD COLUMN IF NOT EXISTS gonderen_kullanici_id INTEGER REFERENCES kullanici(id);
 
 CREATE TABLE IF NOT EXISTS randevu (

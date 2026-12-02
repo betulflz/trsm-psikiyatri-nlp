@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 ISLEMLER = frozenset({
     "randevu_yukledi", "hasta_acti", "hasta_bul", "rapor_gonderdi", "rapor_onayladi",
     "rapor_reddetti", "doktor_atandi", "doktor_degistirdi", "cikis", "oturum_kapatildi",
+    "google_kayit", "google_baglandi", "kullanici_onayladi", "kullanici_reddetti",
 })
 
 
