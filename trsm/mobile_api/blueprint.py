@@ -230,12 +230,16 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
         source = client_source()
         if limiter.locked("google", source):
             return _error(429, "giris_kilitli", "Çok fazla hatalı deneme. 10 dakika sonra tekrar deneyin.")
+        session = session_user()
         with connect() as conn:
-            user = google_flow.redeem(conn, kod, secret)
-        if user is None:
+            redeemed = google_flow.redeem(conn, kod, secret, session_user_id=session["id"] if session else None)
+        if redeemed is None:
             limiter.failed("google", source)
             return _error(401, "kod_gecersiz", "Giriş kodu geçersiz ya da süresi doldu.")
         limiter.succeeded("google", source)
+        user = redeemed["kullanici"]
+        if redeemed["amac"] == "bagla":
+            return jsonify({"baglandi": True, "kullanici": _public(user)})
         return jsonify({"token": issue_token(serializer, user["id"], user["oturum_surumu"]), "kullanici": _public(user)})
 
     @bp.post("/cikis")

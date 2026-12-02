@@ -353,6 +353,8 @@ CREATE TABLE IF NOT EXISTS google_oturum (
     istemci_ozeti TEXT NOT NULL,
     bitis TEXT NOT NULL,
     kullanildi BOOLEAN NOT NULL DEFAULT FALSE,
+    bagla_sub TEXT,
+    bagla_eposta TEXT,
     kod_ozeti TEXT UNIQUE,
     kod_kullanici_id INTEGER REFERENCES kullanici (id),
     kod_bitis TEXT

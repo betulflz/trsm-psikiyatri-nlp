@@ -14,6 +14,7 @@ import secrets
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import warnings
 
@@ -29,6 +30,8 @@ MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_SIDE = int(os.getenv("TRSM_OCR_MAX_SIDE", "1280"))
 MIN_CROP = 0.05
 MAX_WAITING = 10
+MAX_MODAL_RESPONSE_BYTES = 1024 * 1024
+MAX_OCR_TEXT_CHARS = 50_000
 KEEP_SECONDS = 3600
 OCR_MODEL = os.getenv("TRSM_OCR_MODEL", os.getenv("TRSM_LLM_MODEL", "qwen3.5:9b"))
 
@@ -122,28 +125,53 @@ def read_with_qwen(jpeg):
     return response["message"]["content"].strip()
 
 
+class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Modal uzun istekleri aynı adrese yönlendirir (303); başka sunucuya ya da düz http'ye gitmeyi reddeder,
+    böylece Authorization başlığı ve sayfa başka yere sızmaz."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if new.scheme != "https" or new.netloc != old.netloc:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(request, timeout=None):
+    return urllib.request.build_opener(_SameHostRedirect).open(request, timeout=timeout)
+
+
 def read_with_modal(jpeg):
     """Sayfayı Modal'daki GPU uç noktasına gönderir (TRSM_OCR_MODAL_URL, TRSM_OCR_MODAL_TOKEN).
 
     Uç nokta ham JPEG baytı ve ``Authorization: Bearer`` başlığı bekler, ``{"metin": ...}`` döner.
+    Adres https olmalı; yanıt boyutu ve metin uzunluğu sınırlıdır.
     """
     url = os.getenv("TRSM_OCR_MODAL_URL", "")
     token = os.getenv("TRSM_OCR_MODAL_TOKEN", "")
     if not url or not token:
         raise OcrError("Modal OCR adresi veya anahtarı ayarlı değil.")
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise OcrError("Modal OCR adresi https olmalı.")
     request = urllib.request.Request(
         url, data=jpeg, method="POST",
         headers={"Content-Type": "image/jpeg", "Authorization": f"Bearer {token}"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=float(os.getenv("TRSM_OCR_MODAL_TIMEOUT", "600"))) as response:
-            payload = json.loads(response.read())
+        with _open(request, timeout=float(os.getenv("TRSM_OCR_MODAL_TIMEOUT", "600"))) as response:
+            body = response.read(MAX_MODAL_RESPONSE_BYTES + 1)
+        if len(body) > MAX_MODAL_RESPONSE_BYTES:
+            raise OcrError("Modal yanıtı çok büyük.")
+        payload = json.loads(body)
         text = payload["metin"]
         if not isinstance(text, str):
             raise TypeError
+    except OcrError:
+        raise
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as exc:
         raise OcrError("Modal raporu okuyamadı.") from exc
-    return OcrText(text.strip(), motor=payload.get("model") or "modal")
+    model = payload.get("model")
+    label = model.strip()[:64] if isinstance(model, str) and model.strip() else "modal"
+    return OcrText(text.strip()[:MAX_OCR_TEXT_CHARS], motor=label)
 
 
 def read_page(jpeg):

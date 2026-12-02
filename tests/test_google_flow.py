@@ -136,7 +136,8 @@ def test_active_user_gets_single_use_code_valid_sixty_seconds():
     s = flow.start(conn, "giris", BACK, now=T0)
     out = flow.complete(conn, s["state"], IDENT, now=T0)
     assert out["sonuc"] == "tamam" and out["kod"]
-    assert flow.redeem(conn, out["kod"], s["istemci_gizli"], now=T0 + timedelta(seconds=59))["id"] == user_id
+    assert flow.redeem(conn, out["kod"], s["istemci_gizli"], now=T0 + timedelta(seconds=59)) == {
+        "kullanici": find_by_google_sub(conn, "sub-1"), "amac": "giris"}
     assert flow.redeem(conn, out["kod"], s["istemci_gizli"], now=T0 + timedelta(seconds=10)) is None  # ikinci kullanım
 
     s2 = flow.start(conn, "giris", BACK, now=T0)
@@ -189,17 +190,45 @@ def test_state_expires_after_ten_minutes():
         flow.complete(conn, s["state"], IDENT, now=T0 + timedelta(minutes=11))
 
 
-def test_link_flow_and_conflict():
-    conn = _conn()
+def _two_users(conn):
     ensure_user(conn, "doktor", "Demo Doktor", "doktor", "x")
     ensure_user(conn, "hemsire", "Demo Hemşire", "hemsire", "x")
-    ids = {r[0]: r[1] for r in conn.execute("SELECT kullanici_adi, id FROM kullanici")}
+    return {r[0]: r[1] for r in conn.execute("SELECT kullanici_adi, id FROM kullanici")}
+
+
+def test_link_is_deferred_until_redeem_with_session_and_secret():
+    conn = _conn()
+    ids = _two_users(conn)
     s = flow.start(conn, "bagla", BACK, kullanici_id=ids["doktor"], now=T0)
-    assert flow.complete(conn, s["state"], IDENT, now=T0)["sonuc"] == "baglandi"
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    assert out["sonuc"] == "baglanacak" and out["kod"]
+    assert find_by_google_sub(conn, "sub-1") is None          # callback'te bağlanmaz
+    done = flow.redeem(conn, out["kod"], s["istemci_gizli"], session_user_id=ids["doktor"], now=T0)
+    assert done["amac"] == "bagla" and done["kullanici"]["id"] == ids["doktor"]
     assert find_by_google_sub(conn, "sub-1")["id"] == ids["doktor"]
     assert conn.execute("SELECT count(*) FROM islem_kaydi WHERE islem = 'google_baglandi'").fetchone()[0] == 1
-    s2 = flow.start(conn, "bagla", BACK, kullanici_id=ids["hemsire"], now=T0)
-    assert flow.complete(conn, s2["state"], IDENT, now=T0)["sonuc"] == "baska_hesapta"
+
+
+@pytest.mark.parametrize("who", ["no_session", "other_user", "wrong_secret"])
+def test_link_redeem_refuses_wrong_session_or_secret_and_burns_code(who):
+    conn = _conn()
+    ids = _two_users(conn)
+    s = flow.start(conn, "bagla", BACK, kullanici_id=ids["doktor"], now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    secret = "yanlis" if who == "wrong_secret" else s["istemci_gizli"]
+    session = {"no_session": None, "other_user": ids["hemsire"], "wrong_secret": ids["doktor"]}[who]
+    assert flow.redeem(conn, out["kod"], secret, session_user_id=session, now=T0) is None
+    assert find_by_google_sub(conn, "sub-1") is None
+    assert flow.redeem(conn, out["kod"], s["istemci_gizli"], session_user_id=ids["doktor"], now=T0) is None
+
+
+def test_link_conflict_is_reported_at_callback():
+    conn = _conn()
+    ids = _two_users(conn)
+    create_google_user(conn, "ali@gmail.com", "sub-1", "Ali Veli", "doktor")
+    s = flow.start(conn, "bagla", BACK, kullanici_id=ids["hemsire"], now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    assert out["sonuc"] == "baska_hesapta" and out["kod"] is None
 
 
 def test_fail_consumes_state_and_returns_return_url():

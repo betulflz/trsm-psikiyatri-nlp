@@ -145,10 +145,13 @@ def complete(conn, state, identity, *, now=None):
 def _decide(conn, record, identity, state, moment):
     sub, email = identity["sub"], identity["email"]
     if record["amac"] == "bagla":
-        if not link_google(conn, record["kullanici_id"], sub, email):
+        # Bağlama burada yapılmaz: yabancının başlattığı akışı kurban tamamlasa da hesap bağlanmasın diye
+        # kod bozdurulurken oturum ve istemci gizlisi doğrulandıktan sonra bağlanır (bkz. redeem).
+        owner = find_by_google_sub(conn, sub)
+        if owner is not None and owner["id"] != record["kullanici_id"]:
             return "baska_hesapta", None
-        log_action(conn, record["kullanici_id"], "google_baglandi")
-        return "baglandi", None
+        conn.execute("UPDATE google_oturum SET bagla_sub = %s, bagla_eposta = %s WHERE state = %s", (sub, email, state))
+        return "baglanacak", _issue_code(conn, state, record["kullanici_id"], moment)
     user = find_by_google_sub(conn, sub)
     if user is None:
         if record["amac"] == "giris":
@@ -170,18 +173,28 @@ def fail(conn, state, sonuc, *, now=None):
     return {"geri_donus": record["geri_donus"], "sonuc": sonuc} if record else None
 
 
-def redeem(conn, kod, istemci_gizli, *, now=None):
-    """Kodu bir kez bozdurur. Kod, onu başlatan uygulamanın ``istemci_gizli``'siyle gelmelidir.
+def redeem(conn, kod, istemci_gizli, *, session_user_id=None, now=None):
+    """Kodu bir kez bozdurur. Dönüş: {"kullanici": ..., "amac": "giris" | "bagla"} ya da None.
 
-    Gizli yanlışsa kod yine de yakılır (tahmin denemesi tek atışlık). Hesap aktif değilse None.
+    Kod, onu başlatan uygulamanın ``istemci_gizli``'siyle gelmelidir; gizli yanlışsa kod yine de yakılır.
+    ``bagla`` amacında ayrıca kodu başlatan kullanıcının oturumu (``session_user_id``) gerekir ve Google
+    kimliği ancak burada hesaba bağlanır. Hesap aktif değilse None.
     """
     row = conn.execute(
         """UPDATE google_oturum SET kod_ozeti = NULL
-           WHERE kod_ozeti = %s AND kod_bitis > %s RETURNING kod_kullanici_id, istemci_ozeti""",
+           WHERE kod_ozeti = %s AND kod_bitis > %s
+           RETURNING kod_kullanici_id, istemci_ozeti, amac, bagla_sub, bagla_eposta""",
         (_digest(kod or ""), _iso(_now(now))),
     ).fetchone()
-    conn.commit()
     if row is None or not secrets.compare_digest(row[1], _digest(istemci_gizli or "")):
+        conn.commit()
         return None
-    user = get_user(conn, row[0])
-    return user if user is not None and user["durum"] == "aktif" else None
+    user_id, _, amac, link_sub, link_email = row
+    if amac == "bagla" and (session_user_id != user_id or not link_google(conn, user_id, link_sub, link_email)):
+        conn.commit()
+        return None
+    if amac == "bagla":
+        log_action(conn, user_id, "google_baglandi")
+    conn.commit()
+    user = get_user(conn, user_id)
+    return {"kullanici": user, "amac": amac} if user is not None and user["durum"] == "aktif" else None

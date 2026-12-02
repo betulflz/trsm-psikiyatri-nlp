@@ -224,14 +224,32 @@ def test_google_only_account_cannot_use_password_login(ctx):
         assert r.status_code in (400, 401)
 
 
-def test_link_flow_sets_google_bagli(ctx):
+def test_link_flow_binds_google_only_when_code_is_redeemed_with_session_and_secret(ctx):
     client, _, _ = ctx
     headers = _password_login(client, "doktor")
     assert client.get("/api/m/ben", headers=headers).get_json()["google_bagli"] is False
-    r = _callback(client, _state(_begin(client, amac="bagla", headers=headers)))
-    assert _query(r) == {"sonuc": "baglandi"}
+    begun = _begin(client, amac="bagla", headers=headers)
+    query = _query(_callback(client, _state(begun)))
+    assert query["sonuc"] == "baglanacak" and query["kod"]
+    assert client.get("/api/m/ben", headers=headers).get_json()["google_bagli"] is False   # henüz bağlı değil
+    r = client.post("/api/m/google/degistir", json={"kod": query["kod"], "istemci_gizli": begun.get_json()["istemci_gizli"]},
+                    headers=headers)
+    assert r.status_code == 200 and r.get_json()["baglandi"] is True and "token" not in r.get_json()
     me = client.get("/api/m/ben", headers=headers).get_json()
     assert me["google_bagli"] is True and me["google_eposta"] == "ali@gmail.com"
+
+
+def test_link_csrf_victim_completing_attackers_flow_links_nothing(ctx):
+    client, _, _ = ctx
+    attacker = _password_login(client, "doktor")
+    victim = _password_login(client, "hemsire")
+    begun = _begin(client, amac="bagla", headers=attacker)          # saldırgan akışı başlatır
+    query = _query(_callback(client, _state(begun)))                # kurban Google'da tamamlar
+    for headers, secret in ((victim, "uydurma"), (None, "uydurma"), (victim, begun.get_json()["istemci_gizli"])):
+        r = client.post("/api/m/google/degistir", json={"kod": query["kod"], "istemci_gizli": secret}, headers=headers or {})
+        assert r.status_code == 401
+    assert client.get("/api/m/ben", headers=attacker).get_json()["google_bagli"] is False
+    assert client.get("/api/m/ben", headers=victim).get_json()["google_bagli"] is False
 
 
 def test_link_requires_session(ctx):
