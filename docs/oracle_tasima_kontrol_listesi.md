@@ -32,7 +32,7 @@ Mobil uygulamanın yeni ekranları için bütün arka uç taşınmalı. Sunucuda
 - [ ] Randevu/atama akışı için sahte randevu dosyası (`docs/randevu_sablonu.csv`) ile deneme.
 
 ## 5. Google ayarları
-- [ ] `docs/google_oauth_kurulum.md` adım 6: `TRSM_GOOGLE_CLIENT_ID`, `TRSM_GOOGLE_CLIENT_SECRET`, `TRSM_PUBLIC_URL`, `TRSM_GOOGLE_IZINLI_ALAN` (sunucudaki `override.conf`, yalnız root okur). **Sır sohbete yazılmaz.**
+- [ ] `docs/google_oauth_kurulum.md` adım 6: `TRSM_GOOGLE_CLIENT_ID`, `TRSM_GOOGLE_CLIENT_SECRET`, `TRSM_PUBLIC_URL`, `TRSM_GOOGLE_IZINLI_ALAN`, Expo Go demosu için `TRSM_GOOGLE_EXPO_HOSTS` (Mac'in yerel IP'si; boşsa Expo dönüşü reddedilir) (sunucudaki `override.conf`, yalnız root okur). **Sır sohbete yazılmaz.**
 - [ ] `sudo systemctl restart trsm`.
 
 ## 6. Sunucuda testler
@@ -48,7 +48,7 @@ Mobil uygulamanın yeni ekranları için bütün arka uç taşınmalı. Sunucuda
 
 ## 8. Geri dönüş planı
 - Sorun çıkarsa: `sudo systemctl stop trsm`, `~/trsm_yedek_*` klasörünü geri al, gerekirse `psql` ile yedekten dön, `sudo systemctl start trsm`.
-- Yalnız Google sorunuysa: `override.conf` içindeki dört `TRSM_GOOGLE_*` satırını sil, `systemctl restart trsm` (Google uç noktaları 503 `google_kapali` döner, şifreli giriş çalışmaya devam eder).
+- Yalnız Google sorunuysa: `override.conf` içindeki `TRSM_GOOGLE_*` satırlarını sil, `systemctl restart trsm` (Google uç noktaları 503 `google_kapali` döner, şifreli giriş çalışmaya devam eder).
 
 ## 9. Belgeler
 - [ ] AGENTS.md (yeni sunucu durumu, ayar dosyaları) ve HANDOFF.md güncellenir.

@@ -39,7 +39,8 @@ def ctx():
     build_fixture_db(path)
     google = FakeGoogle()
     app = Flask(__name__)
-    app.register_blueprint(create_mobile_blueprint(path, SECRET, today=lambda: date(2026, 10, 12), google_client=google))
+    app.register_blueprint(create_mobile_blueprint(path, SECRET, today=lambda: date(2026, 10, 12), google_client=google,
+                                                   google_expo_hosts=("192.168.1.5",)))
     with closing(get_connection(path)) as conn:
         for role in ("doktor", "hemsire", "admin"):
             ensure_user(conn, role, f"Demo {role}", role, f"{role}-sifre")
@@ -167,7 +168,8 @@ def test_expo_go_return_url_gets_result_query(ctx):
 
 def test_return_url_pointing_at_attacker_host_is_refused(ctx):
     client, _, _ = ctx
-    for evil in ("exp://kotu.example/--/google", "exp://192.168.1.5@kotu.example/--/google", "psikord://baska"):
+    for evil in ("exp://kotu.example/--/google", "exp://192.168.1.5@kotu.example/--/google", "psikord://baska",
+                 "exps://saldirgan.exp.direct/--/google", "exp://192.168.1.99:8081/--/google"):
         assert _begin(client, amac="giris", geri_donus=evil).status_code == 400
 
 

@@ -39,10 +39,19 @@ Bunu **senin Google hesabında** yapıyorsun; ben senin hesabına giremem. Bitin
    Environment=TRSM_GOOGLE_CLIENT_SECRET=<istemci sırrı>
    Environment=TRSM_PUBLIC_URL=https://trsm-sunucu.tail42dcb3.ts.net
    Environment=TRSM_GOOGLE_IZINLI_ALAN=gmail.com
+   Environment=TRSM_GOOGLE_EXPO_HOSTS=<Expo Go demosu için Mac'inin yerel IP'si, ör. 192.168.1.20>
    sudo systemctl restart trsm
    ```
    (`systemctl edit` dosyası yalnız root tarafından okunur; ayrıca `sudo chmod 600` gerekmez ama `/etc/systemd/system/trsm.service.d/` altında
    `override.conf` olarak kaydolur.)
+
+### Expo Go ile demo: `TRSM_GOOGLE_EXPO_HOSTS` (güvenlik ayarı)
+Expo Go'da Google'dan dönüş adresi `exp://<Mac'inin yerel IP'si>:8081/--/google` olur. Sunucu, giriş kodunu başka bir sunucuya
+götürebilecek bir adrese yönlendirmemek için **Expo adreslerini varsayılan olarak reddeder**; yalnız `TRSM_GOOGLE_EXPO_HOSTS` içine
+birebir yazdığın sunucuları kabul eder (virgülle birden çok). Derlenmiş uygulamada (`psikord://google`) bu ayar gerekmez.
+- IP'yi `npx expo start` çıktısındaki `exp://192.168.…:8081` adresinden oku (yalnız IP kısmını yaz, port ve yol yok).
+- Ağ değişirse (başka Wi‑Fi) IP değişir; ayarı güncelleyip `sudo systemctl restart trsm` yap.
+- `*.exp.direct` tünel adreslerini bilerek varsayılan kabul etmiyoruz (herkes kendi tünelini açabilir). Tünel kullanacaksan tam adresini listeye yaz.
 
 ## Doğrulama
 - `https://trsm-sunucu.tail42dcb3.ts.net/api/m/google/geri` adresine tarayıcıdan girince "Bağlantı geçersiz ya da süresi doldu" gibi

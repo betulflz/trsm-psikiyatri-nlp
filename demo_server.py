@@ -70,6 +70,8 @@ app.register_blueprint(create_mobile_blueprint(
         "ollama": qwen_status(LLM_MODEL_NAME)["kullanilabilir"],
     },
     google_client=GoogleClient(_google_config) if (_google_config := GoogleConfig.from_env(os.environ)) else None,
+    # Expo Go geri dönüşü yalnız burada birebir yazılı sunuculara (ör. geliştirme Mac'inin yerel IP'si) açılır.
+    google_expo_hosts=tuple(h for h in os.environ.get("TRSM_GOOGLE_EXPO_HOSTS", "").split(",") if h.strip()),
 ))
 
 print("Model yükleniyor...")

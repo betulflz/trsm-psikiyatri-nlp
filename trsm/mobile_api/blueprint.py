@@ -81,7 +81,7 @@ def clinic_today(now=None):
 
 def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90, today=clinic_today,
                             status_extra=lambda: {}, ocr_queue=None, login_limiter=None, search_limiter=None,
-                            google_client=None):
+                            google_client=None, google_expo_hosts=()):
     serializer = make_serializer(secret_key)
     with closing(get_connection(database_url)) as conn:
         create_schema(conn)
@@ -185,6 +185,7 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
                     conn, amac, body.get("geri_donus"),
                     ad_soyad=body.get("ad_soyad") if isinstance(body.get("ad_soyad"), str) else None,
                     rol_talebi=body.get("rol_talebi"), kullanici_id=user["id"] if user else None,
+                    expo_hosts=google_expo_hosts,
                 )
         except ValueError as exc:
             return _error(400, "eksik_bilgi", str(exc))

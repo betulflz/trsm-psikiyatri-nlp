@@ -4,7 +4,6 @@ Her ``state`` 10 dakika geçerli ve tek kullanımlıktır; uygulamaya dönen ``k
 kullanımlıktır (veritabanında yalnız SHA-256 özeti tutulur). Hesap durumu kararları burada verilir.
 """
 import hashlib
-import ipaddress
 import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -19,24 +18,15 @@ STATE_SURESI = timedelta(minutes=10)
 KOD_SURESI = timedelta(seconds=60)
 MAX_URL = 300
 EXPO_YOLU = "/--/google"
-EXPO_ALAN_SONEKI = ".exp.direct"
 
 
-def _expo_host_ok(host):
-    """Expo Go dönüşü yalnız yerel ağdaki geliştirme sunucusuna ya da Expo tünel alan adına gidebilir."""
-    if not host:
-        return False
-    if host == "localhost" or host.endswith(EXPO_ALAN_SONEKI):  # exp.direct Expo'nun tünel alanıdır
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_private or ip.is_loopback or ip.is_link_local
+def valid_return_url(url, expo_hosts=()):
+    """Uygulamaya dönüş adresi: ``psikord://google``; Expo Go (``exp``/``exps``) adresi yalnız işletmecinin
+    ``expo_hosts`` listesine birebir yazdığı sunucular için kabul edilir (varsayılan: hiçbiri).
 
-
-def valid_return_url(url):
-    """Uygulamaya dönüş adresi: psikord://google ya da Expo Go geliştirme adresi; başka hiçbir şey."""
+    Expo adresi kodu başka bir sunucuya götürebileceğinden (ör. herkesin alabildiği ``*.exp.direct`` tüneli)
+    ne özel IP aralığı ne de bir alan sonekiyle genel kabul yapılır.
+    """
     if not isinstance(url, str) or not url or len(url) > MAX_URL or any(c.isspace() for c in url):
         return False
     try:
@@ -49,7 +39,8 @@ def valid_return_url(url):
     if parts.scheme == "psikord":
         return parts.netloc == "google" and parts.path == ""
     if parts.scheme in ("exp", "exps"):
-        return parts.path == EXPO_YOLU and _expo_host_ok(host)
+        allowed = {h.strip().lower() for h in expo_hosts if h and h.strip()}
+        return parts.path == EXPO_YOLU and bool(host) and host.lower() in allowed
     return False
 
 
@@ -65,14 +56,14 @@ def _digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def start(conn, amac, geri_donus, *, ad_soyad=None, rol_talebi=None, kullanici_id=None, now=None):
+def start(conn, amac, geri_donus, *, ad_soyad=None, rol_talebi=None, kullanici_id=None, expo_hosts=(), now=None):
     """Yeni akış kaydı açar. Dönüş: {"state", "verifier", "challenge", "istemci_gizli"}.
 
     ``istemci_gizli`` yalnız akışı başlatan uygulamaya verilir; kod ancak onunla bozdurulabilir.
     """
     if amac not in AMACLAR:
         raise ValueError("Geçersiz amaç.")
-    if not valid_return_url(geri_donus):
+    if not valid_return_url(geri_donus, expo_hosts):
         raise ValueError("Geçersiz geri dönüş adresi.")
     if amac == "kayit":
         ad_soyad = (ad_soyad or "").strip()

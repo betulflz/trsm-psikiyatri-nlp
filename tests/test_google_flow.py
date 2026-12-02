@@ -28,33 +28,40 @@ def _register(conn, ident=IDENT, now=T0):
     return flow.complete(conn, s["state"], ident, now=now)
 
 
+def test_only_the_production_scheme_is_accepted_by_default():
+    assert flow.valid_return_url("psikord://google")
+    for url in ("exp://192.168.1.5:8081/--/google", "exp://localhost:8081/--/google", "exps://abc.exp.direct/--/google"):
+        assert not flow.valid_return_url(url)
+
+
 @pytest.mark.parametrize("url", [
-    "psikord://google",
     "exp://192.168.1.5:8081/--/google",
-    "exp://10.0.0.7:8081/--/google",
-    "exp://172.20.1.2:19000/--/google",
+    "exp://192.168.1.5:19000/--/google",
     "exp://localhost:8081/--/google",
-    "exp://127.0.0.1:8081/--/google",
     "exps://abc-xyz-8081.exp.direct/--/google",
 ])
-def test_valid_return_url_accepts(url):
-    assert flow.valid_return_url(url)
+def test_expo_return_urls_are_accepted_only_for_operator_listed_hosts(url):
+    hosts = ("192.168.1.5", "localhost", "abc-xyz-8081.exp.direct")
+    assert flow.valid_return_url(url, expo_hosts=hosts)
+    assert not flow.valid_return_url(url, expo_hosts=("baska-host.example",))
+    assert not flow.valid_return_url(url, expo_hosts=())
 
 
 @pytest.mark.parametrize("url", [
     "https://kotu.example", "javascript:alert(1)", "psikord://x y", "psikord://x\nHost: y", "",
     "psikord://" + "a" * 400,
     "psikord://baska", "psikord://google/ek", "psikord://google?kod=1", "psikord://google#x",
-    "exp://kotu.example/--/google",                 # herkese açık sunucu
-    "exp://8.8.8.8:8081/--/google",                 # özel olmayan IP
+    "exp://kotu.example/--/google",                 # listede olmayan sunucu
+    "exp://8.8.8.8:8081/--/google",                 # listede olmayan IP
     "exp://192.168.1.5@kotu.example/--/google",     # kullanıcı bilgisi ile host gizleme
     "exp://192.168.1.5:8081/--/baska",
     "exp://192.168.1.5:8081/--/google?x=1",
     "exps://exp.direct.kotu.example/--/google",
     "exp://abc.exp.direct.evil.com/--/google",
+    "exps://evil.exp.direct/--/google",             # exp.direct altında herkes alt alan alabilir: listede yoksa red
 ])
 def test_valid_return_url_rejects(url):
-    assert not flow.valid_return_url(url)
+    assert not flow.valid_return_url(url, expo_hosts=("192.168.1.5", "abc-xyz-8081.exp.direct"))
 
 
 def test_start_returns_state_verifier_challenge_and_lookup_works():
