@@ -21,6 +21,8 @@ Aşağıdaki ekranlar kullanmıyor; düz `Text`/`Pressable`/`TextInput` ile yaz�
 
 ## 2. Hesap ve giriş akışı
 
+> 3.12.2026 telefonda bulundu ve düzeltildi: hemşirenin "Yeni" sekmesi "Erişim yok" veriyordu (ekran kapısı yalnız doktora açıktı). Kapılar artık sekme listesinden türetiliyor (`rolesForTab`).
+
 | # | Bulgu | Önem |
 |---|---|---|
 | 6 | Şifremi unuttum / şifre değiştirme yok. Yönetici açtığı hesapların şifresi uygulamadan değiştirilemiyor | O |
