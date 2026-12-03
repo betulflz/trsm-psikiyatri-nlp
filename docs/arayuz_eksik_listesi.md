@@ -8,6 +8,8 @@ düzeltmeler Betül'ün önceliğinden sonra yapılacak.
 
 ## 1. Tema ve görünüm tutarsızlığı
 
+> **3.12.2026 YAPILDI:** 1, 2, 3 ve 4. maddeler (Gelen kutusu, Gönderilenler, Bekleyen rapor, Randevu) ortak bileşenlerle yeniden yazıldı: yükleniyor/hata/boş durumları, çekip yenileme, kartlar, geri düğmesi, sabit alt eylem çubuğu, işaret kutusu, reddetme hatası. 12. madde (`FormField` etiketi) ve 16. madde (çekip yenileme) de giderildi. Telefonda görsel olarak doğrulanması bekliyor.
+
 Özet, Dosyalar, Dosya detayı, Kullanıcılar, Sistem, Ayarlar, Giriş ve yeni Kayıt ekranları ortak bileşenleri (`Screen`, `Card`, `Skeleton`, `ErrorState`, `Text` varyantları) kullanıyor.
 Aşağıdaki ekranlar kullanmıyor; düz `Text`/`Pressable`/`TextInput` ile yazılmış, temaya (açık/koyu) bağlı değil.
 
