@@ -25,6 +25,11 @@ export function tabsForRole(rol: Rol): TabName[] {
   return TABS[rol];
 }
 
+/** Bir sekmenin kapısından geçebilecek roller: o sekmeyi görebilen her rol. Kapılar bundan türetilir ki sekme görünüp "Erişim yok" çıkmasın. */
+export function rolesForTab(tab: TabName): Rol[] {
+  return (Object.keys(TABS) as Rol[]).filter((rol) => TABS[rol].includes(tab)).sort();
+}
+
 export function homeTab(rol: Rol): TabName {
   return TABS[rol][0];
 }
