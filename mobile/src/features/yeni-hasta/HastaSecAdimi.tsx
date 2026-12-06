@@ -33,7 +33,7 @@ export function HastaSecAdimi({ client, onSelect, rol, doktorAdi }: Props) {
   if (rol === 'hemsire' && !creating) {
     return <View style={{ gap: 14 }}><HastaBulFormu client={client} onSelect={onSelect} />
       <Text variant="label" color="inkMuted">Bugün açtıklarım</Text>
-      {matches.map((h) => <Pressable key={h.id} onPress={() => onSelect({ id: h.id, ad: h.ad })}><Text variant="body">{h.ad}</Text></Pressable>)}
+      {matches.map((h) => <Pressable key={h.id} accessibilityRole="button" accessibilityLabel={`${h.ad} hastasını seç`} onPress={() => onSelect({ id: h.id, ad: h.ad })}><Text variant="body">{h.ad}</Text></Pressable>)}
       <Button title="+ Yeni hasta kaydet" variant="deep" onPress={() => { setForm(EMPTY); setCreating(true); }} />
     </View>;
   }
@@ -97,6 +97,7 @@ export function HastaSecAdimi({ client, onSelect, rol, doktorAdi }: Props) {
         <Pressable
           key={h.id}
           accessibilityRole="button"
+          accessibilityLabel={`${h.ad} hastasını seç`}
           onPress={() => onSelect({ id: h.id, ad: h.ad })}
           style={{ padding: 12, borderRadius: radius.input, borderWidth: 1, borderColor: colors.line }}
         >

@@ -33,7 +33,10 @@ from trsm.mobile_api.report_record import MAX_ISTEK_BAYT, save_report, validate_
 from trsm.mobile_api import google_flow, inbox
 from trsm.mobile_api.google_oauth import GoogleError
 from trsm.ocr_rows import suggest_form_code
-from trsm.mobile_api.users import authenticate, bump_session, decide, get_user, list_pending, list_users
+from trsm.mobile_api.users import (
+    authenticate, bump_session, decide, get_user, list_pending, list_users, set_password, set_role, set_status,
+    sifre_gecerli, MIN_SIFRE,
+)
 
 CLINICAL_ROLES = ("doktor", "hemsire")
 MAX_RANDEVU_ADI = 120
@@ -663,5 +666,104 @@ def create_mobile_blueprint(database_url, secret_key, *, confidence_threshold=90
     @requires("admin")
     def reject_user(user_id):
         return _decide_user(user_id, False)
+
+    @bp.post("/sifre-degistir")
+    @requires()
+    def change_password():
+        """Kendi şifresini değiştirir: eski şifre sorulur, bütün eski oturumlar düşer, yeni token döner."""
+        user = g.mobil_kullanici
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        eski, yeni = body.get("eski_sifre"), body.get("yeni_sifre")
+        if not isinstance(eski, str) or not eski or not sifre_gecerli(yeni):
+            return _error(400, "sifre_gecersiz", f"Yeni şifre en az {MIN_SIFRE} karakter olmalı.")
+        source = client_source()
+        if limiter.locked(user["kullanici_adi"], source):
+            return _error(429, "giris_kilitli", "Çok fazla hatalı deneme. 10 dakika sonra tekrar deneyin.")
+        with connect() as conn:
+            if authenticate(conn, user["kullanici_adi"], eski) is None:
+                limiter.failed(user["kullanici_adi"], source)
+                return _error(400, "eski_sifre_hatali", "Mevcut şifre hatalı.")  # 401 olmaz: istemci 401'de oturumu kapatır
+            if eski == yeni:
+                return _error(400, "sifre_ayni", "Yeni şifre eskisinden farklı olmalı.")
+            set_password(conn, user["id"], yeni)
+            log_action(conn, user["id"], "sifre_degistirdi")
+            conn.commit()
+            fresh = get_user(conn, user["id"])
+        return jsonify({"token": issue_token(serializer, fresh["id"], fresh["oturum_surumu"]), "kullanici": _public(fresh)})
+
+    @bp.post("/kullanicilar/<int:user_id>/sifre-sifirla")
+    @requires("admin")
+    def reset_password(user_id):
+        """Şifremi unuttum çözümü: yönetici geçici şifre belirler; kullanıcının oturumları düşer."""
+        body = request.get_json(silent=True)
+        yeni = body.get("yeni_sifre") if isinstance(body, dict) else None
+        if not sifre_gecerli(yeni):
+            return _error(400, "sifre_gecersiz", f"Şifre en az {MIN_SIFRE} karakter olmalı.")
+        with connect() as conn:
+            target = get_user(conn, user_id) if user_id <= MAX_INT_ARG else None
+            if target is None:
+                return _error(404, "kullanici_yok", "Kullanıcı bulunamadı.")
+            if target["durum"] == "bekliyor":
+                return _error(409, "durum_uygun_degil", "Önce hesabı onaylayın.")
+            set_password(conn, user_id, yeni)
+            close_nurse_access(conn, target)
+            log_action(conn, g.mobil_kullanici["id"], "sifre_sifirlandi", ayrinti={"hedef": user_id})
+            conn.commit()
+        return jsonify({"durum": "ok"})
+
+    @bp.post("/kullanicilar/<int:user_id>/rol")
+    @requires("admin")
+    def change_role(user_id):
+        body = request.get_json(silent=True)
+        rol = body.get("rol") if isinstance(body, dict) else None
+        if rol not in ("doktor", "hemsire", "admin"):
+            return _error(400, "rol_gecersiz", "Geçerli bir rol seçin.")
+        admin = g.mobil_kullanici
+        with connect() as conn:
+            target = get_user(conn, user_id) if user_id <= MAX_INT_ARG else None
+            if target is None:
+                return _error(404, "kullanici_yok", "Kullanıcı bulunamadı.")
+            if target["id"] == admin["id"]:
+                return _error(409, "kendi_hesabi", "Kendi rolünüzü değiştiremezsiniz.")
+            if target["durum"] not in ("aktif", "kapali"):
+                return _error(409, "durum_uygun_degil", "Bekleyen ya da reddedilen hesabın rolü onayda seçilir.")
+            if target["rol"] == rol:
+                return jsonify(_admin_view(target))
+            if target["rol"] == "doktor" and own_patient_ids(conn, user_id):
+                return _error(409, "hastalari_var", "Doktorun hastaları var; önce hastaları başka doktora devredin.")
+            set_role(conn, user_id, rol)
+            bump_session(conn, user_id)
+            close_nurse_access(conn, target)
+            log_action(conn, admin["id"], "rol_degistirdi", ayrinti={"hedef": user_id, "eski": target["rol"], "yeni": rol})
+            conn.commit()
+            updated = get_user(conn, user_id)
+        return jsonify(_admin_view(updated))
+
+    @bp.post("/kullanicilar/<int:user_id>/durum")
+    @requires("admin")
+    def change_status(user_id):
+        """Hesabı kapat/yeniden aç ya da reddedilen başvuruyu beklemeye geri al."""
+        body = request.get_json(silent=True)
+        yeni = body.get("durum") if isinstance(body, dict) else None
+        if yeni not in ("aktif", "bekliyor", "kapali"):
+            return _error(400, "durum_gecersiz", "Geçerli bir durum seçin.")
+        admin = g.mobil_kullanici
+        with connect() as conn:
+            target = get_user(conn, user_id) if user_id <= MAX_INT_ARG else None
+            if target is None:
+                return _error(404, "kullanici_yok", "Kullanıcı bulunamadı.")
+            if target["id"] == admin["id"]:
+                return _error(409, "kendi_hesabi", "Kendi hesabınızı kapatamazsınız.")
+            updated = set_status(conn, user_id, yeni)
+            if updated is None:
+                return _error(409, "durum_uygun_degil", "Bu hesap için bu geçiş yapılamaz.")
+            if yeni == "kapali":
+                bump_session(conn, user_id)
+                close_nurse_access(conn, target)
+            log_action(conn, admin["id"], "kullanici_durumu_degisti",
+                       ayrinti={"hedef": user_id, "eski": target["durum"], "yeni": yeni})
+            conn.commit()
+        return jsonify(_admin_view(updated))
 
     return bp

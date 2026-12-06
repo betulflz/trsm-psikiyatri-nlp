@@ -274,6 +274,9 @@ ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS randevu_adi TEXT UNIQUE;
 ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS oturum_surumu INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS durum TEXT NOT NULL DEFAULT 'aktif'
     CHECK (durum IN ('aktif', 'bekliyor', 'reddedildi'));
+-- 'kapali' (yönetici hesabı kapattı) sonradan eklendi: eski kısıtı kaldırıp genişletir.
+ALTER TABLE kullanici DROP CONSTRAINT IF EXISTS kullanici_durum_check;
+ALTER TABLE kullanici ADD CONSTRAINT kullanici_durum_check CHECK (durum IN ('aktif', 'bekliyor', 'reddedildi', 'kapali'));
 ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS rol_talebi TEXT CHECK (rol_talebi IN ('doktor', 'hemsire'));
 ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS onaylayan_id INTEGER REFERENCES kullanici (id);
 ALTER TABLE kullanici ADD COLUMN IF NOT EXISTS onay_zamani TEXT;

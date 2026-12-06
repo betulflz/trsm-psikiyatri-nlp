@@ -254,3 +254,16 @@ def test_register_with_already_active_account_reports_zaten_kayitli_and_issues_n
     conn.commit()
     out = _register(conn)
     assert out["sonuc"] == "zaten_kayitli" and out["kod"] is None
+
+
+def test_closed_account_google_login_reports_kapali_and_issues_no_code():
+    conn = _conn()
+    admin_id = _admin(conn)
+    _register(conn)
+    user_id = find_by_google_sub(conn, "sub-1")["id"]
+    decide(conn, user_id, admin_id, True, rol="doktor")
+    conn.execute("UPDATE kullanici SET durum = 'kapali' WHERE id = %s", (user_id,))
+    conn.commit()
+    s = flow.start(conn, "giris", BACK, now=T0)
+    out = flow.complete(conn, s["state"], IDENT, now=T0)
+    assert out["sonuc"] == "kapali" and out["kod"] is None

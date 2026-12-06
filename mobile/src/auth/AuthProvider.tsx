@@ -18,6 +18,7 @@ type Value = {
   registerWithGoogle: (adSoyad: string, rol: 'doktor' | 'hemsire') => Promise<GoogleSonuc>;
   linkGoogle: () => Promise<GoogleSonuc>;
   refreshUser: () => Promise<void>;
+  changePassword: (eskiSifre: string, yeniSifre: string) => Promise<void>;
   logout: () => Promise<void>;
   retry: () => void;
 };
@@ -149,9 +150,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(await client.get<Kullanici>('/api/m/ben'));
   }, [client]);
 
+  /** Şifre değişince sunucu eski token'ları düşürür; dönen yeni token ile oturum sürer. */
+  const changePassword = useCallback(
+    async (eskiSifre: string, yeniSifre: string) => {
+      await startSession(await client.post<GirisYaniti>('/api/m/sifre-degistir', { eski_sifre: eskiSifre, yeni_sifre: yeniSifre }));
+    },
+    [client, startSession],
+  );
+
   const value = useMemo<Value>(
-    () => ({ status, user, client, login, loginWithGoogle, registerWithGoogle, linkGoogle, refreshUser, logout, retry: () => setAttempt((n) => n + 1) }),
-    [status, user, client, login, loginWithGoogle, registerWithGoogle, linkGoogle, refreshUser, logout],
+    () => ({ status, user, client, login, loginWithGoogle, registerWithGoogle, linkGoogle, refreshUser, changePassword, logout, retry: () => setAttempt((n) => n + 1) }),
+    [status, user, client, login, loginWithGoogle, registerWithGoogle, linkGoogle, refreshUser, changePassword, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

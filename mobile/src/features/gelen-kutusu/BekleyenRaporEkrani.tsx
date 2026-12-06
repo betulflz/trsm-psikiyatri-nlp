@@ -106,7 +106,7 @@ export function BekleyenRaporEkrani({ id: propId }: { id?: number }) {
   const meta = [item.gonderen ? `Gönderen: ${item.gonderen}` : '', formatDateTime(item.gonderme_zamani)].filter(Boolean).join(' · ');
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Screen>
+      <Screen bottomSpace={16}>
         {back}
         <View style={{ gap: 6 }}>
           <Text variant="title">{item.hasta_adi}</Text>

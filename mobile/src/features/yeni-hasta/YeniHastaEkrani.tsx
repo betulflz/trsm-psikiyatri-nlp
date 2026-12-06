@@ -15,7 +15,7 @@ import { TurAdimi } from './TurAdimi';
 import { deleteDraft, saveDraft } from './taslak';
 import type { CropFraction } from './maske';
 import type { PageOcr } from './ocr';
-import { readReport } from './ocr';
+import { readReport, restoreOcr } from './ocr';
 import { newRequestId, turBasligi } from './rapor';
 
 type Adim = 'hasta' | 'sayfalar' | 'tur' | 'bitti';
@@ -46,6 +46,8 @@ export function YeniHastaEkrani() {
   const [saved, setSaved] = useState<RaporSonucu | null>(null);
   const [pending, setPending] = useState<BekleyenSonuc | null>(null);
   const [draftSaved, setDraftSaved] = useState(false);
+  // Devam edilen taslağın kimliği: rapor sunucuya gidince (ya da yeniden taslak yapılınca) silinir.
+  const [fromDraft, setFromDraft] = useState<string | null>(null);
   // Tekrar korumasının anahtarı: rapor başına bir kez; yalnız yeni raporda ya da sayfalar değişince yenilenir.
   const [istekKimligi, setIstekKimligi] = useState(newRequestId);
 
@@ -105,7 +107,11 @@ export function YeniHastaEkrani() {
     setSaving(true);
     try {
       // Taslak cihazda kalır; sunucudaki hastanın adıyla etiketlenir.
-      await saveDraft({ adSoyad: hasta.ad, cinsiyet: null, dogumTarihi: null, tcKimlik: '' }, pages, ownerId, pages.map((uri) => ocr[uri]?.result ?? null));
+      await saveDraft({ adSoyad: hasta.ad, cinsiyet: null, dogumTarihi: null, tcKimlik: '' }, pages, ownerId, pages.map((uri) => ocr[uri]?.result ?? null), hasta.id);
+      if (fromDraft) {
+        await deleteDraft(fromDraft, ownerId); // aynı rapor iki taslak olmasın
+        setFromDraft(null);
+      }
       setDrafts(await prefs.getDraftsFor(ownerId));
       setSaved(null);
       setDraftSaved(true);
@@ -117,7 +123,38 @@ export function YeniHastaEkrani() {
     }
   }
 
+  /** Taslağın sayfalarını ve okunmuş metinlerini geri yükler; hasta biliniyorsa sayfalar adımından devam eder. */
+  function resumeDraft(draft: DraftPatient) {
+    crops.current = {};
+    setPages(draft.sayfalar);
+    setOcr(restoreOcr(draft.sayfalar, draft.ocr));
+    setOneri(null);
+    setSaved(null);
+    setPending(null);
+    setDraftSaved(false);
+    setIstekKimligi(newRequestId());
+    setFromDraft(draft.id);
+    if (draft.hastaId) {
+      setHasta({ id: draft.hastaId, ad: draft.adSoyad });
+      setAdim('sayfalar');
+    } else {
+      setHasta(null); // eski taslakta hasta kimliği yok: hastayı yeniden seçtirir, sayfalar korunur
+      setAdim('hasta');
+    }
+  }
+
+  async function finishDraft() {
+    if (!fromDraft) return;
+    const id = fromDraft;
+    setFromDraft(null);
+    try {
+      await deleteDraft(id, ownerId);
+      setDrafts(await prefs.getDraftsFor(ownerId));
+    } catch { /* taslak silinemese de rapor gönderildi; liste sonraki açılışta yenilenir */ }
+  }
+
   function reset() {
+    setFromDraft(null);
     setHasta(null);
     setPages([]);
     setOcr({});
@@ -185,8 +222,8 @@ export function YeniHastaEkrani() {
             istekKimligi={istekKimligi}
             onOpenFile={() => router.push(`/dosya/${hasta.id}`)}
             onEditText={(index, metin) => editText(pages[index], metin)}
-            onSaved={(result) => { setSaved(result); setAdim('bitti'); }}
-            onPending={(result) => { setPending(result); setSaved(null); setDraftSaved(false); setAdim('bitti'); }}
+            onSaved={(result) => { setSaved(result); setAdim('bitti'); void finishDraft(); }}
+            onPending={(result) => { setPending(result); setSaved(null); setDraftSaved(false); setAdim('bitti'); void finishDraft(); }}
             onBack={() => setAdim('sayfalar')}
           />
         </Animated.View>
@@ -248,6 +285,9 @@ export function YeniHastaEkrani() {
                 </Text>
               </View>
               <Chip label="Taslak" tone="danger" />
+              <Pressable accessibilityLabel={`${draft.adSoyad} taslağına devam et`} hitSlop={8} onPress={() => resumeDraft(draft)}>
+                <Text variant="label" weight={700} color="primary">Devam et</Text>
+              </Pressable>
               {draft.ocr?.some((item) => item?.metin) && (
                 <Pressable accessibilityLabel="Okunan raporu göster" onPress={() => Alert.alert('Rapor metni', draft.ocr?.map((item, i) => `Sayfa ${i + 1}\n${item?.metin || 'Metin okunamadı.'}`).join('\n\n'))}>
                   <Text variant="label" color="primary">Metni gör</Text>

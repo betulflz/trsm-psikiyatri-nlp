@@ -1,4 +1,4 @@
-# TRSM / Psikord — Qwen çıkarımı için TRUBA ve Oracle Cloud karşılaştırması
+ # TRSM / Psikord — Qwen çıkarımı için TRUBA ve Oracle Cloud karşılaştırması
 
 Tarih: 25.11.2026 · Hazırlayan: Betül Filiz · Durum: ilk deneme sonuçları (yalnızca sahte veri)
 

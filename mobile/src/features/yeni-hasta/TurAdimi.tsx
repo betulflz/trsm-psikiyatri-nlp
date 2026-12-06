@@ -86,6 +86,8 @@ export function TurAdimi({ client, hastaId, hastaAd, oneri, sayfalar, istekKimli
             <Pressable
               key={tur.kod}
               accessibilityRole="button"
+              accessibilityLabel={`Tür: ${turBasligi(tur.kod, tur.ad)}`}
+              accessibilityState={{ selected: tur.kod === formKodu }}
               onPress={() => { setFormKodu(tur.kod); setChoosing(false); setConsent(false); }}
               style={{ padding: 10, borderRadius: radius.input, borderWidth: 1, borderColor: tur.kod === formKodu ? colors.primary : colors.line }}
             >
@@ -116,6 +118,7 @@ export function TurAdimi({ client, hastaId, hastaAd, oneri, sayfalar, istekKimli
 
       <Pressable
         accessibilityRole="checkbox"
+        accessibilityLabel="Metni ve türü kontrol ettim; kimlik bilgisi kalmadı"
         accessibilityState={{ checked: consent }}
         onPress={() => setConsent((c) => !c)}
         style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}

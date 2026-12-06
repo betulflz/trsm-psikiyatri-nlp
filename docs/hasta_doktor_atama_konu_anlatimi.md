@@ -1,4 +1,4 @@
-# Hasta–Doktor Ataması ve Hemşire Akışı — Konu Anlatımı
+ # Hasta–Doktor Ataması ve Hemşire Akışı — Konu Anlatımı
 
 Hazırlayan: Betül Filiz (Claude yardımıyla) · Tarih: 25.11.2026 · Dal: `mobil-uygulama`
 Amaç: Danışmana "bu işte ne yaptık, neden öyle yaptık, nasıl çalışıyor, neleri bilerek yapmadık" sorularını anlatabilmek.

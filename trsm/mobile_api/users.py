@@ -121,3 +121,37 @@ def decide(conn, user_id, admin_id, approve, rol=None):
             (admin_id, _now(), user_id),
         ).fetchone()
     return get_user(conn, user_id) if row is not None else None
+
+
+MIN_SIFRE = 8
+MAX_SIFRE = 128
+# Yöneticinin elle yapabildiği geçişler (onay/ret ayrıdır: decide).
+DURUM_GECISLERI = {("reddedildi", "bekliyor"), ("aktif", "kapali"), ("kapali", "aktif")}
+
+
+def sifre_gecerli(sifre):
+    return isinstance(sifre, str) and MIN_SIFRE <= len(sifre) <= MAX_SIFRE
+
+
+def set_password(conn, user_id, yeni_sifre):
+    """Şifreyi değiştirir ve bütün eski token'ları geçersiz kılar; commit etmez."""
+    conn.execute(
+        "UPDATE kullanici SET sifre_hash = %s, oturum_surumu = oturum_surumu + 1 WHERE id = %s",
+        (generate_password_hash(yeni_sifre), user_id),
+    )
+
+
+def set_role(conn, user_id, rol):
+    """Aktif ya da kapalı hesabın rolünü değiştirir; commit etmez."""
+    if rol not in ROLLER:
+        raise ValueError(f"Bilinmeyen rol: {rol}")
+    conn.execute("UPDATE kullanici SET rol = %s WHERE id = %s", (rol, user_id))
+
+
+def set_status(conn, user_id, yeni):
+    """Yönetici geçişi (DURUM_GECISLERI). Geçersizse None; commit etmez."""
+    user = get_user(conn, user_id)
+    if user is None or (user["durum"], yeni) not in DURUM_GECISLERI:
+        return None
+    conn.execute("UPDATE kullanici SET durum = %s WHERE id = %s AND durum = %s", (yeni, user_id, user["durum"]))
+    return get_user(conn, user_id)

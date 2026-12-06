@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { describeError } from '@/api/errors';
@@ -68,7 +68,11 @@ export default function Giris() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.deep }}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}
+        >
         <Animated.View entering={FadeInDown.duration(500)} style={{ gap: 10, marginBottom: 32 }}>
           <Logo size={60} />
           <Text variant="display" color="onDeep">
@@ -113,6 +117,20 @@ export default function Giris() {
               {googleSonuc === 'kayitli_degil' && <Button title="Google ile kayıt ol" variant="ghost" onPress={() => router.push('/kayit')} />}
             </View>
           )}
+          <PressableScale
+            accessibilityLabel="Şifremi unuttum"
+            onPress={() =>
+              Alert.alert(
+                'Şifremi unuttum',
+                'Şifreniz e-postayla sıfırlanmaz. Yöneticinize başvurun; yönetici size geçici bir şifre verir ve girişten sonra Ayarlar ekranından kendi şifrenizi belirlersiniz. Hesabınız Google ile bağlıysa Google ile girebilirsiniz.',
+              )
+            }
+            style={{ alignSelf: 'center', padding: 6 }}
+          >
+            <Text variant="label" color="inkMuted">
+              Şifremi unuttum
+            </Text>
+          </PressableScale>
           <PressableScale accessibilityLabel="Google ile kayıt ol" onPress={() => router.push('/kayit')} style={{ alignSelf: 'center', padding: 6 }}>
             <Text variant="label" color="primary">
               Hesabın yok mu? Google ile kayıt ol
@@ -155,6 +173,7 @@ export default function Giris() {
           </Animated.View>
         )}
         <View style={{ height: 24 }} />
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

@@ -23,6 +23,7 @@ function Raporlar({ belgeler }: { belgeler: BelgeOzeti[] | undefined }) {
         <Pressable
           key={b.id}
           accessibilityRole="button"
+          accessibilityLabel={`${turBasligi(b.form_kodu, b.form_adi)} raporunu aç`}
           onPress={() => router.push(`/belge/${b.id}`)}
           style={{ padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, gap: 4 }}
         >

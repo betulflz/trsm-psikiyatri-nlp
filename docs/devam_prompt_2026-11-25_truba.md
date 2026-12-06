@@ -27,6 +27,13 @@ Qwen3.5 9B'yi Oracle CPU sunucusunda (~2,9 token/sn, OCR sayfa başı 6,5–10,5
 6. TRUBA desteğine (`grid-teknik@ulakbim.gov.tr`) sor: dışarıdan istek alan servis çalıştırmak serbest mi, sürekli çalışması için uygun yöntem, kişisel veri politikası.
 7. Karar: yalnız Oracle / Oracle + TRUBA GPU / toplu işlerde TRUBA.
 
+## 26.11.2026 oturumu: servis işi kuyruktan çıkmadı, iptal edildi
+- Kullanıcı adı `gsariman`. VPN, SSH girişi ve betik kopyalama çalıştı. Scratch'te `ollama` ve model yerinde.
+- Servis betiği: `scripts/truba/ollama_servis.sh` (akya-cuda, `-N 1 -n 1 --cpus-per-task=10`, 2 saat). `akya-cuda` "her 10 çekirdeğe 1 GPU" kuralı nedeniyle `-N 1 -n 1` olmadan `sbatch` reddediyor.
+- `debug` kuyruğu dolu: tahmini başlangıç ertesi gün 12:00. `akya-cuda`'ya gönderilen iş (7069951) uzun süre `PD (Priority)` kaldı, tahmin `N/A`. `akya3`'te 40 çekirdeğin 38'i ayrılmıştı (boş 2); işin 10 çekirdek istemesi neden olabilir (doğrulanmadı, `sinfo -N -p akya-cuda -o "%N %T %C"` çıktısı alınmadı). `barbun-cuda` neredeyse tamamen dolu.
+- İş proje sahibi kararıyla iptal edildi. Tünel, projeyi bağlama ve OCR ölçümü yapılmadı.
+- Bir sonraki deneme için fikirler: kuyruğun daha boş olduğu saatte denemek; `sinfo -N -p akya-cuda -o "%N %T %C"` ile boş çekirdeğe bakmak; `debug` kuyruğunda 4 çekirdekle denemek (OCR süresi etkilenebilir, raporda not edilmeli); süreyi 1 saate indirmek (backfill).
+
 ## Kurallar
 - Gerçek hasta verisi hiçbir ortama taşınmaz, okunmaz (KVKK, etik onay yok).
 - TRUBA kullanıcı adı, şifre, VPN dosyası ve SSH anahtarı sohbete yazılmaz.

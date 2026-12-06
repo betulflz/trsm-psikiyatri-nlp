@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { FormField, Button, SegmentedControl } from '@/ui';
 import { describeError } from '@/api/errors';
-import { useKullaniciKarari, useKullanicilar } from '@/api/hooks';
+import { useKullaniciKarari, useKullaniciYonetimi, useKullanicilar } from '@/api/hooks';
 import type { Rol } from '@/lib/roleTabs';
 import type { Kullanici } from '@/api/types';
 import { initials } from '@/lib/format';
@@ -13,14 +13,13 @@ import { Card, Chip, ErrorState, Screen, Skeleton, Text } from '@/ui';
 const ROL_ADI = { doktor: 'Doktor', hemsire: 'Hemşire', admin: 'Admin' } as const;
 
 export function KullanicilarEkrani() {
-  const { client } = useAuth();
-  const { colors } = useTheme();
+  const { client, user: me } = useAuth();
   const query = useKullanicilar();
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => query.refetch()}>
       <Text variant="title">Kullanıcılar</Text>
       <Text variant="bodySmall" color="inkMuted">
-        Doktorun randevu listesindeki adını eşleyin veya kullanıcının bütün oturumlarını kapatın.
+        Hesapları yönetin: rol değiştirin, geçici şifre verin, oturumları kapatın ya da hesabı kapatın.
       </Text>
       {query.isError ? (
         <ErrorState error={query.error} onRetry={() => query.refetch()} />
@@ -32,7 +31,7 @@ export function KullanicilarEkrani() {
           {query.data.kullanicilar
             .filter((u) => u.durum !== 'bekliyor')
             .map((user) => (
-              <KullaniciSatiri key={user.id} user={user} client={client} />
+              <KullaniciSatiri key={user.id} user={user} client={client} benMi={me?.id === user.id} />
             ))}
         </>
       )}
@@ -113,35 +112,187 @@ function BekleyenSatiri({ user }: { user: Kullanici }) {
   );
 }
 
-function KullaniciSatiri({ user, client }: { user: Kullanici; client: any }) {
+type Panel = 'rol' | 'sifre' | null;
+
+function KullaniciSatiri({ user, client, benMi }: { user: Kullanici; client: any; benMi: boolean }) {
   const { colors } = useTheme();
+  const yonetim = useKullaniciYonetimi();
   const [appointmentName, setAppointmentName] = useState(user.randevu_adi ?? '');
-  async function saveName() { try { await client.put(`/api/m/kullanicilar/${user.id}/randevu-adi`, { randevu_adi: appointmentName }); Alert.alert('Kaydedildi', 'Randevu adı güncellendi.'); } catch { Alert.alert('Kaydedilemedi', 'Randevu adı güncellenemedi.'); } }
-  async function closeSession() { try { await client.post(`/api/m/kullanicilar/${user.id}/oturumu-kapat`, {}); Alert.alert('Oturum kapatıldı', user.ad_soyad); } catch { Alert.alert('İşlem başarısız', 'Oturum kapatılamadı.'); } }
-  return <Card style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Text variant="bodySmall" weight={800} color="primary">
-                {initials(user.ad_soyad)}
-              </Text>
+  const [panel, setPanel] = useState<Panel>(null);
+  const [yeniRol, setYeniRol] = useState<Rol>(user.rol);
+  const [yeniSifre, setYeniSifre] = useState('');
+  const [calisiyor, setCalisiyor] = useState(false);
+  const [hata, setHata] = useState<string | null>(null);
+  const [bilgi, setBilgi] = useState<string | null>(null);
+
+  async function run(islem: () => Promise<void>, basari?: string) {
+    setHata(null);
+    setBilgi(null);
+    setCalisiyor(true);
+    try {
+      await islem();
+      if (basari) setBilgi(basari);
+    } catch (error) {
+      setHata(describeError(error).message);
+    } finally {
+      setCalisiyor(false);
+    }
+  }
+  function sor(baslik: string, metin: string, dugme: string, islem: () => Promise<void>, basari: string) {
+    Alert.alert(baslik, metin, [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: dugme, style: 'destructive', onPress: () => void run(islem, basari) },
+    ]);
+  }
+  async function saveName() {
+    await run(async () => {
+      await client.put(`/api/m/kullanicilar/${user.id}/randevu-adi`, { randevu_adi: appointmentName });
+    }, 'Randevu adı güncellendi.');
+  }
+  const aktif = user.durum === 'aktif' || user.durum === undefined;
+  const sifreUygun = yeniSifre.length >= 8;
+  return (
+    <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+          <Text variant="bodySmall" weight={800} color="primary">
+            {initials(user.ad_soyad)}
+          </Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text variant="body" weight={700}>
+            {user.ad_soyad}
+          </Text>
+          <Text variant="mono" color="inkMuted">
+            {user.kullanici_adi}
+          </Text>
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+          <Chip label={ROL_ADI[user.rol]} tone="primary" />
+          {user.durum === 'reddedildi' && <Chip label="Reddedildi" tone="danger" />}
+          {user.durum === 'kapali' && <Chip label="Kapalı" tone="danger" />}
+          <Text variant="label" weight={500} color="inkMuted">
+            {user.google_bagli ? 'Google bağlı' : 'Google yok'}
+          </Text>
+        </View>
+      </View>
+
+      {benMi && (
+        <Text variant="label" color="inkMuted">
+          Bu sizin hesabınız. Şifrenizi Ayarlar ekranından değiştirebilirsiniz.
+        </Text>
+      )}
+
+      {aktif && user.rol === 'doktor' && (
+        <>
+          <FormField label="Randevudaki adı" value={appointmentName} onChangeText={setAppointmentName} />
+          <Button title="Randevu adını kaydet" onPress={() => void saveName()} disabled={calisiyor} />
+        </>
+      )}
+
+      {!benMi && user.durum === 'reddedildi' && (
+        <Button
+          title="Beklemeye geri al"
+          variant="ghost"
+          loading={calisiyor}
+          onPress={() => void run(() => yonetim.durumDegistir(user.id, 'bekliyor'))}
+        />
+      )}
+      {!benMi && user.durum === 'kapali' && (
+        <Button
+          title="Hesabı yeniden aç"
+          variant="ghost"
+          loading={calisiyor}
+          onPress={() => void run(() => yonetim.durumDegistir(user.id, 'aktif'))}
+        />
+      )}
+
+      {!benMi && aktif && (
+        <>
+          <Button title="Rolü değiştir" variant="ghost" onPress={() => setPanel(panel === 'rol' ? null : 'rol')} />
+          {panel === 'rol' && (
+            <View style={{ gap: 8 }}>
+              <SegmentedControl<Rol> value={yeniRol} onChange={setYeniRol} options={ROL_SECENEKLERI} />
+              <Button
+                title="Rolü kaydet"
+                disabled={yeniRol === user.rol || calisiyor}
+                onPress={() =>
+                  sor(
+                    'Rolü değiştir',
+                    `${user.ad_soyad} artık ${ROL_ADI[yeniRol]} olacak ve oturumu kapanacak.`,
+                    'Değiştir',
+                    async () => {
+                      await yonetim.rolDegistir(user.id, yeniRol);
+                      setPanel(null);
+                    },
+                    'Rol güncellendi.',
+                  )
+                }
+              />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text variant="body" weight={700}>
-                {user.ad_soyad}
-              </Text>
-              <Text variant="mono" color="inkMuted">
-                {user.kullanici_adi}
-              </Text>
+          )}
+          <Button title="Şifre sıfırla" variant="ghost" onPress={() => setPanel(panel === 'sifre' ? null : 'sifre')} />
+          {panel === 'sifre' && (
+            <View style={{ gap: 8 }}>
+              <FormField
+                label="Geçici şifre (en az 8 karakter)"
+                value={yeniSifre}
+                onChangeText={setYeniSifre}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Button
+                title="Şifreyi belirle"
+                disabled={!sifreUygun || calisiyor}
+                onPress={() =>
+                  sor(
+                    'Şifreyi sıfırla',
+                    `${user.ad_soyad} için yeni şifre belirlenecek ve oturumu kapanacak. Şifreyi kullanıcıya siz iletin.`,
+                    'Belirle',
+                    async () => {
+                      await yonetim.sifreSifirla(user.id, yeniSifre);
+                      setYeniSifre('');
+                      setPanel(null);
+                    },
+                    'Şifre güncellendi.',
+                  )
+                }
+              />
             </View>
-            <View style={{ alignItems: 'flex-end', gap: 4 }}>
-              <Chip label={ROL_ADI[user.rol]} tone="primary" />
-              {user.durum === 'reddedildi' && <Chip label="Reddedildi" tone="danger" />}
-              <Text variant="label" weight={500} color="inkMuted">
-                {user.google_bagli ? 'Google bağlı' : 'Google yok'}
-              </Text>
-            </View>
-          </View>
-          {user.rol === 'doktor' && <><FormField label="Randevudaki adı" value={appointmentName} onChangeText={setAppointmentName} /><Button title="Randevu adını kaydet" onPress={() => { void saveName(); }} /></>}
-          <Button title="Oturumu kapat" variant="ghost" onPress={() => { void closeSession(); }} />
-        </Card>;
+          )}
+          <Button
+            title="Oturumu kapat"
+            variant="ghost"
+            disabled={calisiyor}
+            onPress={() => sor('Oturumu kapat', `${user.ad_soyad} bütün cihazlardan çıkış yapacak.`, 'Kapat', () => yonetim.oturumuKapat(user.id), 'Oturum kapatıldı.')}
+          />
+          <Button
+            title="Hesabı kapat"
+            variant="ghost"
+            disabled={calisiyor}
+            onPress={() =>
+              sor(
+                'Hesabı kapat',
+                `${user.ad_soyad} artık giriş yapamayacak. Hesabı daha sonra yeniden açabilirsiniz.`,
+                'Hesabı kapat',
+                () => yonetim.durumDegistir(user.id, 'kapali'),
+                'Hesap kapatıldı.',
+              )
+            }
+          />
+        </>
+      )}
+
+      {hata && (
+        <Text variant="bodySmall" style={{ color: colors.danger }}>
+          {hata}
+        </Text>
+      )}
+      {bilgi && (
+        <Text variant="bodySmall" color="primary">
+          {bilgi}
+        </Text>
+      )}
+    </Card>
+  );
 }

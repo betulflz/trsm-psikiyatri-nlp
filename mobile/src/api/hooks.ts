@@ -101,6 +101,39 @@ export function useKullaniciKarari() {
   };
 }
 
+/** Yönetici: rol değiştirir, hesabı kapatır/açar, reddi geri alır, geçici şifre verir; liste yenilenir. */
+export type HesapDurumu = 'aktif' | 'bekliyor' | 'kapali';
+export function useKullaniciYonetimi() {
+  const { client } = useAuth();
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['kullanicilar'] });
+  return {
+    async rolDegistir(id: number, rol: Rol) {
+      await client.post(`/api/m/kullanicilar/${id}/rol`, { rol });
+      await refresh();
+    },
+    async durumDegistir(id: number, durum: HesapDurumu) {
+      await client.post(`/api/m/kullanicilar/${id}/durum`, { durum });
+      await refresh();
+    },
+    async sifreSifirla(id: number, yeniSifre: string) {
+      await client.post(`/api/m/kullanicilar/${id}/sifre-sifirla`, { yeni_sifre: yeniSifre });
+    },
+    async oturumuKapat(id: number) {
+      await client.post(`/api/m/kullanicilar/${id}/oturumu-kapat`, {});
+    },
+  };
+}
+
+export function useDoktorlar() {
+  const { client } = useAuth();
+  const uid = useUserKey();
+  return useQuery({
+    queryKey: ['doktorlar', uid],
+    queryFn: async () => (await client.get<{ doktorlar: { id: number; ad_soyad: string }[] }>('/api/m/doktorlar')).doktorlar,
+  });
+}
+
 export function useGelenKutusu() {
   const { client, user } = useAuth(); const uid = useUserKey();
   return useQuery({ queryKey: ['gelen-kutusu', uid], queryFn: async () => (await client.get<{ raporlar: BekleyenRapor[] }>('/api/m/gelen-kutusu')).raporlar, enabled: user?.rol === 'doktor' });

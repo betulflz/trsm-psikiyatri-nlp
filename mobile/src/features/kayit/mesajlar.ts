@@ -25,6 +25,11 @@ const MESAJLAR: Record<GoogleSonuc, SonucMesaji> = {
     metin: 'Bu hesap için başvurunuz reddedildi. Gerekirse yöneticiyle görüşün.',
     ton: 'hata',
   },
+  kapali: {
+    baslik: 'Hesap kapalı',
+    metin: 'Bu hesap yönetici tarafından kapatılmış. Gerekirse yöneticiyle görüşün.',
+    ton: 'hata',
+  },
   kayitli_degil: {
     baslik: 'Kayıt bulunamadı',
     metin: 'Bu Google hesabıyla kayıtlı bir kullanıcı yok. Önce kayıt olun.',

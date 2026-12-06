@@ -154,6 +154,8 @@ def _decide(conn, record, identity, state, moment):
         return "bekliyor", None
     if user["durum"] == "reddedildi":
         return "reddedildi", None
+    if user["durum"] == "kapali":
+        return "kapali", None
     if record["amac"] == "kayit":
         return "zaten_kayitli", None  # kayıt ekranından giriş yapılmaz; uygulama "giriş yapın" der
     return "tamam", _issue_code(conn, state, user["id"], moment)

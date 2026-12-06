@@ -16,6 +16,7 @@ export type DraftPatient = {
   cinsiyet: 'Kadın' | 'Erkek' | null;
   dogumTarihi: string | null; // YYYY-MM-DD
   tcKimlik: string | null;
+  hastaId?: number | null; // sunucudaki hasta; varsa taslakla rapora kaldığı yerden devam edilir
   sayfalar: string[]; // uygulama dizinindeki dosya URI'leri, sıralı
   ocr?: ({ metin: string; motor: string; dil?: string } | null)[]; // sayfalarla aynı sıra
   olusturma: string; // ISO

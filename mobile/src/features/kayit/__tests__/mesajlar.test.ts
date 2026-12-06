@@ -1,7 +1,7 @@
 import { sonucMesaji } from '../mesajlar';
 import type { GoogleSonuc } from '@/auth/google';
 
-const HEPSI: GoogleSonuc[] = ['tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kayit_alindi', 'zaten_kayitli', 'baglanacak', 'baglandi', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata'];
+const HEPSI: GoogleSonuc[] = ['tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kapali', 'kayit_alindi', 'zaten_kayitli', 'baglanacak', 'baglandi', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata'];
 
 it('her sonuç için dolu ve birbirinden farklı bir başlık verir', () => {
   const basliklar = HEPSI.map((sonuc) => sonucMesaji(sonuc).baslik);

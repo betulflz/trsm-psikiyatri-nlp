@@ -238,7 +238,7 @@ class OcrQueue:
             motor = getattr(raw, "motor", None)
             if motor:
                 fields["motor"] = motor
-            self._update(job_id, durum="bitti", metin=cleaned["metin"], temizlenen=cleaned["temizlenen"], **fields)
+            self._update(job_id, durum="bitti", metin=cleaned["metin"].strip(), temizlenen=cleaned["temizlenen"], **fields)
         except OcrError as exc:
             self._update(job_id, durum="hata", hata=str(exc))
         except Exception:

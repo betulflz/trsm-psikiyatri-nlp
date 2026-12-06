@@ -10,6 +10,7 @@ export type SunucuSonucu =
   | 'kayitli_degil'
   | 'bekliyor'
   | 'reddedildi'
+  | 'kapali'
   | 'kayit_alindi'
   | 'zaten_kayitli'
   | 'baglanacak'
@@ -21,7 +22,7 @@ export type SunucuSonucu =
 export type GoogleSonuc = SunucuSonucu | 'baglandi';
 
 const SONUCLAR: readonly SunucuSonucu[] = [
-  'tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kayit_alindi', 'zaten_kayitli', 'baglanacak', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata',
+  'tamam', 'kayitli_degil', 'bekliyor', 'reddedildi', 'kapali', 'kayit_alindi', 'zaten_kayitli', 'baglanacak', 'baska_hesapta', 'alan_izinsiz', 'iptal', 'hata',
 ];
 const KODLU: readonly SunucuSonucu[] = ['tamam', 'baglanacak'];
 

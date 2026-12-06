@@ -10,6 +10,7 @@ import { sameServer } from '@/lib/serverOrigin';
 import { useTheme } from '@/theme/ThemeProvider';
 import type { ThemePreference } from '@/theme/tokens';
 import { Button, Card, Chip, FormField, Screen, SegmentedControl, Text } from '@/ui';
+import { SifreDegistirKarti } from './SifreDegistirKarti';
 
 const ROL_ADI = { doktor: 'Doktor', hemsire: 'Hemşire', admin: 'Admin' } as const;
 
@@ -128,6 +129,8 @@ export function AyarlarEkrani() {
         )}
         {!user?.google_bagli && <Button title="Google hesabını bağla" onPress={() => void googleBagla()} loading={baglaniyor} />}
       </Card>
+
+      <SifreDegistirKarti />
 
       <Card style={{ gap: 10 }}>
         <FormField
