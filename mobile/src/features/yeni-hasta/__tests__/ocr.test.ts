@@ -1,5 +1,5 @@
 import { ApiError } from '@/api/errors';
-import { createReportUpload, readReport, toFileUri } from '../ocr';
+import { createReportUpload, readReport, restoreOcr, toFileUri } from '../ocr';
 
 jest.mock('expo-file-system', () => ({
   File: class {
@@ -69,4 +69,16 @@ it('kırpma alanı form alanı olarak eklenir', () => {
   } finally {
     append.mockRestore();
   }
+});
+
+describe('restoreOcr', () => {
+  it('okunmuş sayfaları bitti olarak geri yükler, okunamayanı eksik bırakır', () => {
+    const out = restoreOcr(['a.jpg', 'b.jpg', 'c.jpg'], [{ metin: 'bir', motor: 'm' }, null, { metin: '', motor: 'm' }]);
+    expect(out['a.jpg']).toEqual({ status: 'done', result: { metin: 'bir', motor: 'm' } });
+    expect(out['b.jpg']).toBeUndefined();
+    expect(out['c.jpg']?.result?.metin).toBe(''); // boş okuma da geçerli sonuçtur ("metin bulunamadı")
+  });
+  it('okuma bilgisi yoksa boş döner', () => {
+    expect(restoreOcr(['a.jpg'])).toEqual({});
+  });
 });

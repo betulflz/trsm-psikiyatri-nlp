@@ -12,16 +12,18 @@ type Props = {
   onRefresh?: () => void;
   padded?: boolean;
   edges?: ('top' | 'bottom')[];
+  /** Altta bırakılan boşluk; varsayılan sekme çubuğu payı. Sabit alt çubuğu olan ekranlar küçültür. */
+  bottomSpace?: number;
 };
 
-export function Screen({ children, scroll = true, refreshing = false, onRefresh, padded = true, edges = ['top'] }: Props) {
+export function Screen({ children, scroll = true, refreshing = false, onRefresh, padded = true, edges = ['top'], bottomSpace = TAB_BAR_SPACE }: Props) {
   const { colors } = useTheme();
   const padding = padded ? 16 : 0;
   return (
     <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: colors.bg }}>
       {scroll ? (
         <ScrollView
-          contentContainerStyle={{ padding, paddingBottom: TAB_BAR_SPACE, gap: 12 }}
+          contentContainerStyle={{ padding, paddingBottom: bottomSpace, gap: 12 }}
           refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} /> : undefined}
         >
           {children}

@@ -14,6 +14,7 @@ export function FormField({ label, error, mono, style, ...rest }: Props) {
       </Text>
       <TextInput
         placeholderTextColor={colors.inkMuted}
+        accessibilityLabel={label}
         {...rest}
         style={[
           {

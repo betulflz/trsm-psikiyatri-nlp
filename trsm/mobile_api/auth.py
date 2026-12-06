@@ -6,24 +6,29 @@ from pathlib import Path
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
+TOKEN_MAX_AGE_HEMSIRE = 8 * 60 * 60
 
 
 def make_serializer(secret_key):
     return URLSafeTimedSerializer(secret_key, salt="psikord-mobil-oturum")
 
 
-def issue_token(serializer, user_id):
-    return serializer.dumps({"uid": int(user_id)})
+def issue_token(serializer, user_id, session_version):
+    return serializer.dumps({"uid": int(user_id), "sv": int(session_version)})
 
 
 def read_token(serializer, token, max_age=TOKEN_MAX_AGE_SECONDS):
-    """Geçerli token için kullanıcı id'si; bozuk/süresi dolmuşsa None."""
+    """Geçerli token için (kullanıcı id, oturum sürümü, verilme zamanı unix sn); bozuk/süresi dolmuş/eski biçimliyse None."""
     try:
-        payload = serializer.loads(token, max_age=max_age)
+        payload, issued = serializer.loads(token, max_age=max_age, return_timestamp=True)
     except BadSignature:  # SignatureExpired da BadSignature alt sınıfıdır
         return None
-    user_id = payload.get("uid") if isinstance(payload, dict) else None
-    return user_id if isinstance(user_id, int) else None
+    if not isinstance(payload, dict):
+        return None
+    user_id, version = payload.get("uid"), payload.get("sv")
+    if not isinstance(user_id, int) or not isinstance(version, int):
+        return None
+    return user_id, version, int(issued.timestamp())
 
 
 def load_or_create_secret(path, env):

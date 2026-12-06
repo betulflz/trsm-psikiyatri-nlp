@@ -1,0 +1,92 @@
+{
+  "ozet": {
+    "gpu": "NVIDIA L4",
+    "sayfa": 6,
+    "soguk_ilk_sayfa_sn": 143.9,
+    "sicak_ortalama_okuma_sn": 4.1,
+    "ortalama_cer": 0.001,
+    "saniye_ucreti_usd": 0.00028372,
+    "bu_deneme_tahmini_usd": 0.081,
+    "sayfa_basi_sicak_usd": 0.00117
+  },
+  "sayfalar": [
+    {
+      "metin": "RH.FR.004 POLİKLİNİK MUAYENE FORMU\nAdı Soyadı: Deneme Hastası Bir\nT.C. Kimlik No: 00000000001\nMuayene Tarihi: 12.03.2024\nŞikayet: Uykuya dalmakta güçlük, isteksizlik,\niştahsızlık ve sabahları erken uyanma.\nMuayene: Bilinç açık, koopere, duygudurum çökkün.\nTanı: Depresif epizod\nTedavi: Lustral 50 mg 1x1, Ketya 25 mg 0-0-1\nKontrol: 1 ay sonra",
+      "okuma_sn": 15.8,
+      "girdi_token": 1232,
+      "girdi_sn": 7.8,
+      "cikti_token": 167,
+      "cikti_token_sn": 21.2,
+      "gpu": "NVIDIA L4",
+      "model_yukleme_sn": 119.8,
+      "sayfa": "sayfa_01_basili",
+      "uctan_uca_sn": 143.9,
+      "karakter_hata_orani": 0.0
+    },
+    {
+      "metin": "KONTROL MUAYENESİ\nTarih: 05.06.2024\nHasta ilaçlarını düzenli kullandığını belirtiyor.\nUykusu düzelmiş, kaygı yakınmaları azalmış.\nAra ara çarpıntı ve baş ağrısı tarif ediyor.\nLustral 100 mg 1x1 olarak devam edildi.\nXanax 0,5 mg gerektiğinde 1x1 eklendi.\nKilo: 68 kg Boy: 165 cm\nKontrol: 2 ay sonra",
+      "okuma_sn": 4.9,
+      "girdi_token": 1232,
+      "girdi_sn": 1.2,
+      "cikti_token": 126,
+      "cikti_token_sn": 35.9,
+      "gpu": "NVIDIA L4",
+      "model_yukleme_sn": 0,
+      "sayfa": "sayfa_02_basili",
+      "uctan_uca_sn": 5.4,
+      "karakter_hata_orani": 0.0
+    },
+    {
+      "metin": "EPİK RİZ\nYatış Tarihi: 01.02.2023 Çıkış Tarihi: 20.02.2023\nHasta servise ajitasyon ve uykusuzluk ile yatırıldı.\nYatışında işitsel varsanıları ve kötülük görme\ndüşünceleri mevcuttu. Risperdal 2 mg 2x1 başladı,\ndoz 3 mg 2x1'e çıkıldı. Akineton 2 mg 1x1 eklendi.\nTaburculukta psikotik belirtileri gerilemişti.\nÖneriler: Poliklinik kontrolü, ilaç uyumu takibi.",
+      "okuma_sn": 5.6,
+      "girdi_token": 1232,
+      "girdi_sn": 1.1,
+      "cikti_token": 156,
+      "cikti_token_sn": 36.1,
+      "gpu": "NVIDIA L4",
+      "model_yukleme_sn": 0,
+      "sayfa": "sayfa_03_basili",
+      "uctan_uca_sn": 6.0,
+      "karakter_hata_orani": 0.006
+    },
+    {
+      "metin": "12.09.2024\nHuzursuzluk, sinirlilik, uykusuzluk.\nKonuşma hızlı, düşünce akışı artmış.\nDepakin Chrono 500 mg 2x1\nZyprexa 10 mg 0-0-1\nLityum düzeyi istendi.\n1 hafta sonra kontrol",
+      "okuma_sn": 3.6,
+      "girdi_token": 1232,
+      "girdi_sn": 1.2,
+      "cikti_token": 84,
+      "cikti_token_sn": 36.9,
+      "gpu": "NVIDIA L4",
+      "model_yukleme_sn": 0,
+      "sayfa": "sayfa_04_elyazisi1",
+      "uctan_uca_sn": 3.9,
+      "karakter_hata_orani": 0.0
+    },
+    {
+      "metin": "03.10.2024\nTakıntılı düşünceler, sık el yıkama,\nkontrol etme davranışları var.\nFaverin 100 mg 1x1\nBDT önerildi.\nKontrol 3 hafta",
+      "okuma_sn": 2.9,
+      "girdi_token": 1232,
+      "girdi_sn": 1.2,
+      "cikti_token": 59,
+      "cikti_token_sn": 36.6,
+      "gpu": "NVIDIA L4",
+      "model_yukleme_sn": 0,
+      "sayfa": "sayfa_05_elyazisi2",
+      "uctan_uca_sn": 3.2,
+      "karakter_hata_orani": 0.0
+    },
+    {
+      "metin": "Adı Soyadı: Deneme Hastası Altı\nTC: 00000000006\n20.11.2024\nKaygı, göğüste sıkışma, ölüm korkusu.\nPanik atak sıklığı haftada 2-3.\nCipralex 10 mg 1x1\nKontrol 1 ay",
+      "okuma_sn": 3.7,
+      "girdi_token": 1232,
+      "girdi_sn": 1.1,
+      "cikti_token": 89,
+      "cikti_token_sn": 37.2,
+      "gpu": "NVIDIA L4",
+      "model_yukleme_sn": 0,
+      "sayfa": "sayfa_06_elyazisi1",
+      "uctan_uca_sn": 4.0,
+      "karakter_hata_orani": 0.0
+    }
+  ]
+}

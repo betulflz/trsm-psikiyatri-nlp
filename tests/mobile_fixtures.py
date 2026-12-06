@@ -46,3 +46,13 @@ def build_fixture_db(database_url):
         }
         conn.commit()
     return {"ayse": ayse, "ismail": ismail, "bos": 3, **ids}
+
+
+def assign_for_tests(conn, hasta_id, doktor_id):
+    """Test kurulumu: hastayı doğrudan doktora bağlar (randevu akışını atlar) ve commit eder."""
+    conn.execute(
+        """INSERT INTO hasta_doktor (hasta_id, doktor_id, baslangic, atama_sekli, atayan_kullanici_id)
+           VALUES (%s, %s, '2026-01-01T00:00:00+00:00', 'doktor_acti', %s)""",
+        (hasta_id, doktor_id, doktor_id),
+    )
+    conn.commit()

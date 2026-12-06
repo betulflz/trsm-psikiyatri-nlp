@@ -1,0 +1,10 @@
+RH.FR.004 POLİKLİNİK MUAYENE FORMU
+Adı Soyadı: Deneme Hastası Bir
+T.C. Kimlik No: 00000000001
+Muayene Tarihi: 12.03.2024
+Şikayet: Uykuya dalmakta güçlük, isteksizlik,
+iştahsızlık ve sabahları erken uyanma.
+Muayene: Bilinç açık, koopere, duygudurum çökkün.
+Tanı: Depresif epizod
+Tedavi: Lustral 50 mg 1x1, Ketya 25 mg 0-0-1
+Kontrol: 1 ay sonra

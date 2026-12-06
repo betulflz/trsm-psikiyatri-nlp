@@ -62,5 +62,13 @@ Ad, soyad, TC ve doğum tarihi yalnızca cihazdaki taslakta kalır. Yeni kayıtl
 - **Ağa açıkken eski demo**: `TRSM_HOST=0.0.0.0` iken eski kimliksiz uç noktalar
   (`demo.html` dahil) yalnızca sunucunun çalıştığı bilgisayardan erişilebilir;
   ağdaki cihazlar sadece `/api/m` kullanır.
-- **Google ile giriş**: Aşama 2'dedir; development build ve Google Cloud OAuth
-  istemcileri gerektirir, Expo Go ile çalışmaz.
+- **Google ile giriş ve kayıt**: Tarayıcı tabanlı akıştır, Expo Go'da çalışır
+  (telefonda uçtan uca denendi). Sunucuda Google istemci kimliği/sırrı ve
+  `TRSM_PUBLIC_URL` ayarlı olmalıdır; yalnız doğrulanmış gmail.com hesapları kabul
+  edilir. Kayıt "onay bekliyor" olarak başlar; yönetici onaylayınca giriş açılır.
+  Google proje durumu: test modu (test kullanıcıları dışındakiler giremez).
+- **Hesap yönetimi**: Her kullanıcı Ayarlar'dan şifresini değiştirebilir. "Şifremi
+  unuttum" e-postayla değil yönetici üzerinden çözülür: Kullanıcılar ekranında
+  yönetici geçici şifre belirler. Yönetici ayrıca rol değiştirebilir, hesabı
+  kapatıp açabilir ve reddedilen başvuruyu beklemeye geri alabilir (kendi
+  hesabında bu eylemler kapalıdır).

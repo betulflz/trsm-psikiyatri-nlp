@@ -64,3 +64,32 @@ def test_doses_dates_and_ages_are_not_identifiers():
 def test_clinical_words_containing_label_letters_are_kept():
     text = "Tanı: Anksiyete bozukluğu\nMuayene: Kaygılı, adımlarını sayıyor"
     assert deidentify(text)["metin"] == text
+
+
+def test_mask_names_etiketsiz_ve_buyuk_harf():
+    from trsm.deidentification import mask_names
+    metin, sayi = mask_names("Ayşe Örnek bugün geldi. AYŞE ÖRNEK sakin. Ayşegül ayrı.", ["Ayşe Örnek"])
+    for kelime in ("Ayşe ", "Örnek", "AYŞE", "ÖRNEK"):
+        assert kelime not in metin
+    assert sayi == 4 and "Ayşegül" in metin and metin.count("[İSİM]") == 4
+
+
+def test_mask_names_turkce_harf_katlamasi():
+    from trsm.deidentification import mask_names
+    metin, sayi = mask_names("İlkay Işık geldi; ILKAY ışık ve ilkay.", ["ilkay IŞIK"])
+    assert sayi == 5 and "lkay" not in metin and "ık" not in metin
+
+
+def test_mask_names_kisa_parca_ve_bos_ad():
+    from trsm.deidentification import mask_names
+    assert mask_names("Ali o gün geldi", ["A Ali", "", "  "]) == ("[İSİM] o gün geldi", 1)
+    assert mask_names("", ["Ali Veli"]) == ("", 0)
+
+
+def test_mask_names_sayi_ve_kisa_parca_dozu_bozmaz():
+    from trsm.deidentification import mask_names
+    metin, sayi = mask_names("50 mg, 12 mg, 120 mg, 12/8. Klasor geldi.", ["Klasor 12"])
+    assert metin == "50 mg, 12 mg, 120 mg, 12/8. [İSİM] geldi."
+    assert sayi == 1
+    metin, _ = mask_names("3 ay sonra kontrol. Ay Deneme geldi, DENEME iyi.", ["Ay Deneme"])
+    assert metin == "3 ay sonra kontrol. [İSİM] geldi, [İSİM] iyi."

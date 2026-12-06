@@ -1,15 +1,19 @@
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
-import { Folder, LayoutGrid, Plus, Server, Settings, Users, type LucideIcon } from 'lucide-react-native';
+import { CalendarDays, Folder, Inbox, LayoutGrid, Plus, Send, Server, Settings, Users, type LucideIcon } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TAB_LABELS, type TabName } from '@/lib/roleTabs';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fontFamily, radius } from '@/theme/tokens';
+import { useGelenKutusu, useKullanicilar } from '@/api/hooks';
 
 const ICONS: Record<TabName, LucideIcon> = {
   ozet: LayoutGrid,
   dosyalar: Folder,
+  gelen: Inbox,
+  gonderilenler: Send,
+  randevu: CalendarDays,
   yeni: Plus,
   sistem: Server,
   kullanicilar: Users,
@@ -20,6 +24,9 @@ export function PillTabBar({ state, emitter, navigateToTab, visible }: BottomTab
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const routes = state.routes.filter((route) => visible.includes(route.name as TabName));
+  const inbox = useGelenKutusu();
+  const users = useKullanicilar();
+  const pendingUsers = users.data?.bekleyen_sayisi ?? 0;
   const focusedName = state.routes[state.index]?.name;
   return (
     <View
@@ -61,6 +68,8 @@ export function PillTabBar({ state, emitter, navigateToTab, visible }: BottomTab
               }}
             >
               <Icon size={19} strokeWidth={2.2} color={focused ? colors.onAccent : 'rgba(255,255,255,0.55)'} />
+              {name === 'kullanicilar' && pendingUsers > 0 && <View style={{ minWidth: 17, height: 17, borderRadius: 9, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}><Animated.Text style={{ color: '#fff', fontSize: 10 }}>{pendingUsers}</Animated.Text></View>}
+              {name === 'gelen' && (inbox.data?.length ?? 0) > 0 && <View style={{ minWidth: 17, height: 17, borderRadius: 9, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}><Animated.Text style={{ color: '#fff', fontSize: 10 }}>{inbox.data!.length}</Animated.Text></View>}
               {focused && (
                 <Animated.Text
                   entering={FadeIn.duration(200)}

@@ -3,12 +3,40 @@ import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useHasta, useNotlar } from '@/api/hooks';
-import type { HastaDetayi } from '@/api/types';
+import { useBelgeler, useHasta, useNotlar } from '@/api/hooks';
+import type { BelgeOzeti, HastaDetayi } from '@/api/types';
+import { turBasligi } from '@/features/yeni-hasta/rapor';
 import { formatDate, initials } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
-import { ErrorState, Skeleton, Stamp, Text, TimelineItem } from '@/ui';
+import { Chip, ErrorState, Skeleton, Stamp, Text, TimelineItem } from '@/ui';
+import { belgeTarihi, kaynakEtiketi } from './BelgeEkrani';
 import { NotKarti } from './NotKarti';
+import { DoktorDegistir } from './DoktorDegistir';
+
+function Raporlar({ belgeler }: { belgeler: BelgeOzeti[] | undefined }) {
+  const { colors } = useTheme();
+  if (!belgeler || belgeler.length === 0) return null;
+  return (
+    <View style={{ paddingHorizontal: 16, gap: 8, marginTop: 16 }}>
+      <Text variant="label" color="inkMuted">{`Raporlar · ${belgeler.length}`}</Text>
+      {belgeler.map((b) => (
+        <Pressable
+          key={b.id}
+          accessibilityRole="button"
+          accessibilityLabel={`${turBasligi(b.form_kodu, b.form_adi)} raporunu aç`}
+          onPress={() => router.push(`/belge/${b.id}`)}
+          style={{ padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, gap: 4 }}
+        >
+          <Text variant="body" weight={700} numberOfLines={2}>{turBasligi(b.form_kodu, b.form_adi)}</Text>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <Text variant="label" color="inkMuted">{`${belgeTarihi(b.tarih)} · ${b.sayfa_sayisi} sayfa`}</Text>
+            <Chip label={kaynakEtiketi(b.kaynak)} tone={b.kaynak === 'mobil' ? 'primary' : 'neutral'} />
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
 
 function Baslik({ hasta }: { hasta: HastaDetayi | undefined }) {
   const { colors } = useTheme();
@@ -82,6 +110,7 @@ export function DosyaDetayEkrani({ id }: { id: number }) {
   const { colors } = useTheme();
   const hasta = useHasta(id);
   const notlar = useNotlar(id);
+  const belgeler = useBelgeler(id);
   const items = notlar.data?.pages.flatMap((p) => p.notlar) ?? [];
 
   if (hasta.isError) {
@@ -101,6 +130,8 @@ export function DosyaDetayEkrani({ id }: { id: number }) {
         ListHeaderComponent={
           <View style={{ marginBottom: 16 }}>
             <Baslik hasta={hasta.data} />
+            <View style={{ paddingHorizontal: 16, paddingTop: 12 }}><DoktorDegistir hastaId={id} /></View>
+            <Raporlar belgeler={belgeler.data} />
           </View>
         }
         renderItem={({ item, index }) => (

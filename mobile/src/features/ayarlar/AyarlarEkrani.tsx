@@ -1,23 +1,44 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { describeError } from '@/api/errors';
 import { useServerUrl } from '@/api/ServerUrlProvider';
 import { useAuth } from '@/auth/AuthProvider';
+import type { GoogleSonuc } from '@/auth/google';
+import { sonucMesaji } from '@/features/kayit/mesajlar';
 import { initials } from '@/lib/format';
 import { sameServer } from '@/lib/serverOrigin';
 import { useTheme } from '@/theme/ThemeProvider';
 import type { ThemePreference } from '@/theme/tokens';
 import { Button, Card, Chip, FormField, Screen, SegmentedControl, Text } from '@/ui';
+import { SifreDegistirKarti } from './SifreDegistirKarti';
 
 const ROL_ADI = { doktor: 'Doktor', hemsire: 'Hemşire', admin: 'Admin' } as const;
 
 export function AyarlarEkrani() {
   const { colors, preference, setPreference } = useTheme();
-  const { user, logout } = useAuth();
+  const { user, logout, linkGoogle } = useAuth();
   const { url, setUrl } = useServerUrl();
   const [draftUrl, setDraftUrl] = useState(url);
   const [testResult, setTestResult] = useState<'ok' | 'hata' | null>(null);
   const [testing, setTesting] = useState(false);
   const changesServer = !sameServer(draftUrl, url);
+  const [baglaniyor, setBaglaniyor] = useState(false);
+  const [baglaSonuc, setBaglaSonuc] = useState<GoogleSonuc | null>(null);
+  const [baglaHata, setBaglaHata] = useState<string | null>(null);
+  const baglaMesaji = baglaSonuc ? sonucMesaji(baglaSonuc) : null;
+
+  async function googleBagla() {
+    setBaglaHata(null);
+    setBaglaSonuc(null);
+    setBaglaniyor(true);
+    try {
+      setBaglaSonuc(await linkGoogle());
+    } catch (error) {
+      setBaglaHata(describeError(error).message);
+    } finally {
+      setBaglaniyor(false);
+    }
+  }
 
   async function testConnection() {
     setTesting(true);
@@ -72,17 +93,44 @@ export function AyarlarEkrani() {
         />
       </Card>
 
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10, opacity: 0.7 }}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="body" weight={700}>
-            Google hesabı
-          </Text>
-          <Text variant="label" weight={500} color="inkMuted">
-            Farklı e-postalı bir Google hesabını bu hesaba bağlayın.
-          </Text>
+      <Card style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="body" weight={700}>
+              Google hesabı
+            </Text>
+            <Text variant="label" weight={500} color="inkMuted">
+              {user?.google_bagli
+                ? 'Bu hesaba Google ile de girebilirsiniz.'
+                : 'Gmail hesabınızı bu hesaba bağlayın; sonra Google ile girebilirsiniz.'}
+            </Text>
+            {user?.google_bagli && user.google_eposta ? (
+              <Text variant="mono" color="inkMuted">
+                {user.google_eposta}
+              </Text>
+            ) : null}
+          </View>
+          {user?.google_bagli && <Chip label="Bağlı" tone="primary" />}
         </View>
-        <Chip label="Yakında" tone="primary" />
+        {baglaMesaji && (
+          <View style={{ gap: 2 }}>
+            <Text variant="body" weight={700} style={baglaMesaji.ton === 'hata' ? { color: colors.danger } : undefined}>
+              {baglaMesaji.baslik}
+            </Text>
+            <Text variant="bodySmall" color="inkMuted">
+              {baglaMesaji.metin}
+            </Text>
+          </View>
+        )}
+        {baglaHata && (
+          <Text variant="bodySmall" style={{ color: colors.danger }}>
+            {baglaHata}
+          </Text>
+        )}
+        {!user?.google_bagli && <Button title="Google hesabını bağla" onPress={() => void googleBagla()} loading={baglaniyor} />}
       </Card>
+
+      <SifreDegistirKarti />
 
       <Card style={{ gap: 10 }}>
         <FormField

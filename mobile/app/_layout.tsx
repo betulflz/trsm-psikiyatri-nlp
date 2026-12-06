@@ -41,12 +41,15 @@ function RootNavigator() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="giris" />
+          <Stack.Screen name="kayit" options={{ animation: 'slide_from_right' }} />
         </Stack.Protected>
+        <Stack.Screen name="google" options={{ animation: 'none' }} />
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" />
         </Stack.Protected>
         <Stack.Protected guard={signedIn && canViewPatients(user!.rol)}>
           <Stack.Screen name="dosya/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="belge/[id]" options={{ animation: 'slide_from_right' }} />
         </Stack.Protected>
       </Stack>
     </>

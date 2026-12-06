@@ -11,7 +11,7 @@ export function movePage(pages: string[], index: number, delta: -1 | 1): string[
 }
 
 /** Görselleri uygulama belgeler dizinine kopyalar (önbellek temizlense de kalsın) ve taslağı kaydeder. */
-export async function saveDraft(form: KimlikForm, pageUris: string[], ownerId: number, ocr?: DraftPatient['ocr']): Promise<DraftPatient> {
+export async function saveDraft(form: KimlikForm, pageUris: string[], ownerId: number, ocr?: DraftPatient['ocr'], hastaId?: number | null): Promise<DraftPatient> {
   const id = `taslak-${Date.now()}`;
   const dir = new Directory(Paths.document, 'taslaklar', id);
   dir.create({ intermediates: true });
@@ -27,6 +27,7 @@ export async function saveDraft(form: KimlikForm, pageUris: string[], ownerId: n
     cinsiyet: form.cinsiyet,
     dogumTarihi: form.dogumTarihi,
     tcKimlik: form.tcKimlik || null,
+    hastaId: hastaId ?? null,
     sayfalar,
     ocr,
     olusturma: new Date().toISOString(),

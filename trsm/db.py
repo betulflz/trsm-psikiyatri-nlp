@@ -54,12 +54,37 @@ def table_columns(conn, table):
 
 
 SCHEMA_TABLES = (
+    "google_oturum", "islem_kaydi", "bekleyen_rapor", "hemsire_erisim", "hasta_doktor", "randevu",
+    "hasta_takip_notu", "bakim_plani_satiri", "hasta_bilgi", "risk_cevabi",
+    "kilo_olcumu", "ev_ziyareti", "psikoegitim", "risk_sorusu", "ham_satir",
+    "belge_sayfa", "belge", "form_turu",
     "ilac_kullanimi", "semptom_kaydi", "ilac_varyasyon", "hasta_dosya",
     "ziyaret", "ilac_sozluk", "hasta", "kullanici",
 )
 
 
+# Excel'den yeniden üretilemeyen kayıtlar (atama geçmişi, hemşire erişimi, gelen kutusu, iz kaydı).
+PROTECTED_TABLES = ("islem_kaydi", "bekleyen_rapor", "hemsire_erisim", "hasta_doktor")
+
+
+class ProtectedDataError(ValueError):
+    pass
+
+
 def drop_schema(conn):
-    """Drop every project table; used only by an explicit pipeline overwrite."""
+    """Drop every project table; used only by an explicit pipeline overwrite.
+
+    Atama ve iz kaydı tabloları doluysa hiçbir şeyi silmeden reddeder: bu kayıtlar yeniden
+    kurulumda üretilemez ve hasta kimlikleri değişeceği için yetkiler başka hastaya kayabilir.
+    """
+    filled = [
+        table for table in PROTECTED_TABLES
+        if table_exists(conn, table) and conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0]
+    ]
+    if filled:
+        raise ProtectedDataError(
+            f"Silinemez kayıtlar var: {', '.join(filled)}. Bu tablolar Excel'den üretilemez; "
+            "gerçekten silinecekse önce bu tabloları elle boşaltın."
+        )
     conn.execute(f"DROP TABLE IF EXISTS {', '.join(SCHEMA_TABLES)} CASCADE")
     conn.commit()

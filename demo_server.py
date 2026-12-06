@@ -9,7 +9,7 @@ import os
 from contextlib import closing
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, g, jsonify, request, send_from_directory
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -35,7 +35,8 @@ from trsm.treatment_response_analysis import build_patient_transition_analysis
 from trsm.treatment_timeline import build_patient_drug_trend, list_treatment_change_candidates
 from trsm.mobile_api import create_mobile_blueprint
 from trsm.mobile_api.auth import load_or_create_secret
-from trsm.mobile_api.blueprint import CLINICAL_ROLES
+from trsm.mobile_api.assignment import filter_candidates, visible_person_filter
+from trsm.mobile_api.google_oauth import GoogleClient, GoogleConfig
 from trsm.mobile_api.network_guard import restrict_legacy_to_loopback
 from trsm.mobile_api.users import authenticate
 from trsm.runtime_paths import runtime_data_paths
@@ -54,7 +55,8 @@ app = Flask(__name__, static_folder=None)
 def _demo_login(kullanici_adi, sifre):
     with closing(get_connection(DATABASE_URL)) as conn:
         user = authenticate(conn, kullanici_adi, sifre)
-    return user is not None and user["rol"] in CLINICAL_ROLES  # mobildeki gibi admin klinik veriyi görmez
+    # Demo sayfası yalnız doktora açık: hemşire ve admin klinik veriyi göremez.
+    return user if user is not None and user["rol"] == "doktor" else None
 
 
 # Ağdan/Funnel'dan gelen istekler eski demo uç noktalarına yalnızca Psikord hesabıyla girer.
@@ -67,6 +69,9 @@ app.register_blueprint(create_mobile_blueprint(
         "semptom_indeksi": INDEX_PATH.exists(),
         "ollama": qwen_status(LLM_MODEL_NAME)["kullanilabilir"],
     },
+    google_client=GoogleClient(_google_config) if (_google_config := GoogleConfig.from_env(os.environ)) else None,
+    # Expo Go geri dönüşü yalnız burada birebir yazılı sunuculara (ör. geliştirme Mac'inin yerel IP'si) açılır.
+    google_expo_hosts=tuple(h for h in os.environ.get("TRSM_GOOGLE_EXPO_HOSTS", "").split(",") if h.strip()),
 ))
 
 print("Model yükleniyor...")
@@ -213,9 +218,19 @@ def api_status():
     return jsonify({"qwen": qwen})
 
 
+def visible_treatment_candidates():
+    """Oturum açan doktorun görebildiği kişi düzeyindeki adaylar (TRSM_KISI_ANALIZI_TUMU=1 ise hepsi)."""
+    conn = get_connection_()
+    try:
+        allowed = visible_person_filter(conn, g.get("demo_kullanici_id"), os.environ)
+    finally:
+        conn.close()
+    return filter_candidates(treatment_change_candidates(), allowed)
+
+
 @app.route("/api/tedavi-gecis-hastalar")
 def api_tedavi_gecis_hastalar():
-    rows = treatment_change_candidates()
+    rows = visible_treatment_candidates()
     return jsonify({
         "hastalar": [
             {
@@ -234,7 +249,7 @@ def api_hasta_tedavi_gecis():
         patient_id = int(request.args.get("hasta_id", ""))
     except ValueError:
         return jsonify({"hata": "Geçerli bir kişi kodu seçilmeli."}), 400
-    if patient_id not in {row["hasta_id"] for row in treatment_change_candidates()}:
+    if patient_id not in {row["hasta_id"] for row in visible_treatment_candidates()}:
         return jsonify({"hata": "Bu kişi için gözlenen ilaç değişimi bulunamadı."}), 404
     conn = get_connection_()
     try:
@@ -252,7 +267,7 @@ def api_hasta_ilac_trendi():
         patient_id = int(request.args.get("hasta_id", ""))
     except ValueError:
         return jsonify({"hata": "Geçerli bir kişi kodu seçilmeli."}), 400
-    if patient_id not in {row["hasta_id"] for row in treatment_change_candidates()}:
+    if patient_id not in {row["hasta_id"] for row in visible_treatment_candidates()}:
         return jsonify({"hata": "Bu kişi için gözlenen ilaç değişimi bulunamadı."}), 404
     conn = get_connection_()
     try:

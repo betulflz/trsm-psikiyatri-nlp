@@ -9,6 +9,18 @@ export function formatDate(iso: string | null): string {
   return `${Number(day)} ${MONTHS[monthIndex]} ${year}`;
 }
 
+const TURKIYE_FARKI_MS = 3 * 60 * 60 * 1000;
+
+/** ISO zamanı Türkiye saatinde "3 Ara 15:25" biçiminde yazar (klinik saati; cihaz saat diliminden bağımsız). */
+export function formatDateTime(iso: string | null | undefined): string {
+  const ms = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(ms)) return '';
+  const d = new Date(ms + TURKIYE_FARKI_MS);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${hh}:${mm}`;
+}
+
 export function formatNumber(value: number): string {
   return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }

@@ -8,15 +8,16 @@ type Props = {
   errors: Partial<Record<keyof KimlikForm, string>>;
   onChange: (patch: Partial<KimlikForm>) => void;
   onNext: () => void;
+  nextTitle?: string;
 };
 
-export function KimlikAdimi({ form, errors, onChange, onNext }: Props) {
+export function KimlikAdimi({ form, errors, onChange, onNext, nextTitle = 'Devam' }: Props) {
   return (
     <View style={{ gap: 14 }}>
       <FormField label="Ad soyad *" value={form.adSoyad} onChangeText={(adSoyad) => onChange({ adSoyad })} autoCapitalize="words" error={errors.adSoyad} />
       <View style={{ gap: 6 }}>
         <Text variant="label" color="inkMuted">
-          Cinsiyet
+          Cinsiyet *
         </Text>
         <SegmentedControl<'Kadın' | 'Erkek' | 'belirsiz'>
           value={form.cinsiyet ?? 'belirsiz'}
@@ -24,22 +25,13 @@ export function KimlikAdimi({ form, errors, onChange, onNext }: Props) {
           options={[
             { value: 'Kadın', label: 'Kadın' },
             { value: 'Erkek', label: 'Erkek' },
-            { value: 'belirsiz', label: 'Belirtilmedi' },
+            { value: 'belirsiz', label: 'Seçilmedi' },
           ]}
         />
       </View>
-      <DateField label="Doğum tarihi" value={form.dogumTarihi} onChange={(dogumTarihi) => onChange({ dogumTarihi })} error={errors.dogumTarihi} />
-      <FormField
-        label="T.C. Kimlik No"
-        value={form.tcKimlik}
-        onChangeText={(t) => onChange({ tcKimlik: t.replace(/\D/g, '').slice(0, 11) })}
-        keyboardType="number-pad"
-        maxLength={11}
-        mono
-        error={errors.tcKimlik}
-        placeholder="11 hane"
-      />
-      <Button title="Devam: rapor sayfaları" onPress={onNext} />
+      <DateField label="Doğum tarihi *" value={form.dogumTarihi} onChange={(dogumTarihi) => onChange({ dogumTarihi })} error={errors.dogumTarihi} />
+      {errors.cinsiyet && <Text variant="label" color="danger">{errors.cinsiyet}</Text>}
+      <Button title={nextTitle} onPress={onNext} />
     </View>
   );
 }

@@ -5,6 +5,16 @@ import type { CropFraction } from './maske';
 
 export type ReportOcr = { metin: string; motor: string; temizlenen?: Record<string, number> };
 export type PageOcr = { status: 'loading' | 'done' | 'error'; result?: ReportOcr; error?: string; progress?: string };
+/** Taslakta saklanan okuma sonuçlarını sayfa adresine göre ekran durumuna çevirir; okunamayan sayfa eksik kalır. */
+export function restoreOcr(sayfalar: string[], saved?: ({ metin: string; motor: string } | null)[]): Record<string, PageOcr> {
+  const restored: Record<string, PageOcr> = {};
+  sayfalar.forEach((uri, i) => {
+    const item = saved?.[i];
+    if (item) restored[uri] = { status: 'done', result: { metin: item.metin, motor: item.motor } };
+  });
+  return restored;
+}
+
 type OcrJob = { is_id: string; durum: 'sirada' | 'okunuyor' | 'bitti' | 'hata'; motor: string; sira?: number; gecen_sn?: number; metin?: string; hata?: string; temizlenen?: Record<string, number> };
 
 const POLL_MS = 5_000;

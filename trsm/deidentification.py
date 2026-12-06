@@ -8,6 +8,7 @@ Sınır: etiketsiz serbest metindeki isimler ("Ayşe bugün geldi") kural tabanl
 yakalanamaz; bu yüzden telefondaki karartma ve doktorun onayı zorunludur.
 """
 import re
+import unicodedata
 from collections import Counter
 
 _WORD = r"[A-Za-zÇĞİÖŞÜçğıöşü]"
@@ -67,3 +68,43 @@ def deidentify(text):
             counts[kind] += found
 
     return {"metin": text, "temizlenen": dict(counts)}
+
+
+# Katlanmış (küçük harfli) metinde Türkçe harf sınıfı; kelime sınırı için.
+_FOLDED_LETTER = "[a-zçğıöşü]"
+
+
+def mask_names(text, names):
+    """Hastanın kendi adını ve adının 3+ harfli parçalarını ``[İSİM]`` ile değiştirir.
+
+    Etiketsiz geçen adlar ("Ayşe Örnek bugün geldi") ``deidentify`` ile yakalanamaz;
+    hastanın adı bilindiği için doğrudan aranır. Eşleştirme Türkçe büyük/küçük harf
+    duyarsızdır (İ/i, I/ı) ve kelime sınırlıdır: "Ayşe", "Ayşegül"e dokunmaz.
+    Döner: ``(maskelenmiş metin, değişiklik sayısı)``. Ad hiçbir yerde tutulmaz.
+    """
+    # Geç içe aktarma: mobile_api paketi bu modülü içe aktardığı için döngüyü önler.
+    # _loose_fold: i/ı/İ/I hepsi "i" ("ILKAY" = "İlkay"); fazla maskelemek güvenli yöndür.
+    from trsm.mobile_api.highlights import _loose_fold as turkish_fold
+
+    text = unicodedata.normalize("NFC", text or "")
+    # Tek başına yalnız 3+ harfli, yalnız harften oluşan parçalar aranır: sayı ("12") ya da
+    # kısa parça ("Ay") tek başına aranırsa doz ve metin bozulur ("12 mg", "3 ay sonra").
+    # Böyle parçalar yalnız adın tamamı bitişik geçtiğinde ("Ay Deneme") maskelenir.
+    tokens_by_name = [[turkish_fold(unicodedata.normalize("NFC", part)) for part in (name or "").split()]
+                      for name in names or []]
+    def alone(part):
+        return len(part) >= 3 and part.isalpha()
+
+    patterns = {re.escape(part) for tokens in tokens_by_name for part in tokens if alone(part)}
+    patterns |= {r"\s+".join(re.escape(part) for part in tokens)
+                 for tokens in tokens_by_name if len(tokens) > 1 and not all(map(alone, tokens))}
+    if not text or not patterns:
+        return text, 0
+    folded = turkish_fold(text)  # karakter başına katlandığı için indeksler korunur
+    # Uzun desenler önce: tam ad ve "Ayşegül" gibi uzun parça kısa parçadan önce eşleşir.
+    pattern = "|".join(sorted(patterns, key=len, reverse=True))
+    regex = re.compile(rf"(?<!{_FOLDED_LETTER})(?:{pattern})(?!{_FOLDED_LETTER})")
+    spans = [match.span() for match in regex.finditer(folded)]
+    for start, end in reversed(spans):
+        text = text[:start] + "[İSİM]" + text[end:]
+    return text, len(spans)

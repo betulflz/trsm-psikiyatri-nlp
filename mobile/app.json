@@ -34,7 +34,9 @@
           "photosPermission": "Rapor sayfalarını eklemek için galeriye erişim gerekir.",
           "cameraPermission": "Rapor fotoğrafı çekmek için kamera gerekir."
         }
-      ]
+      ],
+      "expo-sharing",
+      "expo-web-browser"
     ],
     "scheme": "psikord"
   }
